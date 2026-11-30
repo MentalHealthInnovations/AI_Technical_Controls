@@ -343,6 +343,10 @@ segment_allowed() {
   local seg
   seg="$(printf '%s' "$1" | sed 's/^[[:space:]]*//' | sed 's/[[:space:]]*$//')"
   [[ -z "$seg" ]] && return 0  # empty segment (e.g. trailing operator) is fine
+  # A session started outside a repository reaches one with `git -C <path>`.
+  # Drop the option so the subcommand meets the same ^git <subcommand> entries
+  # as a bare git call. The pre-blocks above already run on the full command.
+  seg="$(printf '%s' "$seg" | sed -E 's/^git([[:space:]]+-C[[:space:]]+[^[:space:]]+)+/git/')"
   for pattern in "${allowed_patterns[@]}"; do
     if printf '%s' "$seg" | grep -Eqi "$pattern"; then
       return 0
