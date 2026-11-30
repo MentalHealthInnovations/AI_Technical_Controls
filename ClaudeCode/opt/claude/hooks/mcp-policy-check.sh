@@ -208,7 +208,7 @@ jql_scope_ok() {
 # "key" as it was and set an "alias", which is what the space's web address then shows.
 # The response carries both. This list matches names exactly, so a name is allowed only
 # if it has its own entry, and a space with a key and an alias needs one entry for each,
-# both with the same id. The space below is an example. After it was renamed, the
+# both with the same id. The first space below is an example. After it was renamed, the
 # response still gave the key APAD and the same id, with the alias PMQMS and the address
 # /spaces/PMQMS, and the lookup address with PMQMS in place of KEY returned that same
 # id. Whether a search accepts the alias in a space clause has not been tested.
@@ -216,11 +216,12 @@ jql_scope_ok() {
 #   Entry              Space name
 #   PMQMS:5447614474   Product Management & QMS (alias, set when the space was renamed)
 #   APAD:5447614474    The same space by its key (was AI Product & App Development)
+#   COUNS:5415796780   Counselling
 #
 # The id is held here on the assumption that Confluence keeps it fixed for the life of
 # the space, which has not been checked against Atlassian's documentation. A changed id
 # fails closed, because the calls that name it are then denied.
-CONFLUENCE_SPACES="PMQMS:5447614474 APAD:5447614474"
+CONFLUENCE_SPACES="PMQMS:5447614474 APAD:5447614474 COUNS:5415796780"
 
 # confluence_key_allowed <key>. True iff <key> (any case) is an alphanumeric space key
 # with an entry in CONFLUENCE_SPACES. A personal space key (~accountId) fails the key
