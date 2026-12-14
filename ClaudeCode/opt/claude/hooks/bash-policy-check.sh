@@ -156,6 +156,53 @@ if printf '%s' "$cmd" | grep -Eqi '^tfsec\b.*\s--update\b'; then
   emit_deny "tfsec_update" "tfsec --update blocked by policy"
 fi
 
+# Local check tools: tofu, trivy and uv. Each runs only as a single command in
+# a named shape, matched against the whole command. Unlike the ^-anchored checks
+# above, this check finds the tool after a chain operator, a newline or a
+# wrapper such as `env`. It runs before the allowlist, whose unanchored entries
+# such as "\bls\b" pass any segment that carries one of those words. An argument
+# can hold no `$`, space or second command, and a path cannot start with `-`,
+# so it cannot carry a short option such as -p<path>.
+#   tofu   fmt and version, with an optional -chdir=<dir> before them.
+#   trivy  config, the infrastructure-as-code scan of a local path, and version.
+#          config takes only --severity, --exit-code, --format table|json and
+#          --skip-dirs. Its other flags can load Rego checks or WebAssembly
+#          modules from a path, run an installed plugin, or write the report to
+#          any path. A trivy.yaml in the working directory can set the same
+#          options, so config must carry --config '' (or ""), which stops
+#          trivy loading one.
+#   uv     venv, and pip install of pinned packages, which together set up a
+#          virtual environment for a repository's tests. `uv run`, `uv tool`
+#          and uvx run whatever command or package they are given.
+#          --no-config stops uv reading uv.toml, pyproject.toml settings and
+#          .python-version, which can set the package index or name an
+#          interpreter to run. --no-python-downloads stops venv fetching a
+#          Python. --no-build stops a source distribution's build code running
+#          at install time, but not an editable requirement's, which a
+#          requirements file can name. So packages are named on the command
+#          line as name==version, with any extras in single quotes. uv runs the
+#          interpreter --python names, so it takes a version number for venv
+#          and a path ending in /bin/python for pip install.
+check_tool_arg='[A-Za-z0-9._/=:,@-]+'
+check_tool_path='[A-Za-z0-9._/][A-Za-z0-9._/-]*'
+check_tool_pin="('[A-Za-z0-9][A-Za-z0-9._-]*\[[A-Za-z0-9,._-]+\]==[A-Za-z0-9.+!-]+'|[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9.+!-]+)"
+tofu_shape='^tofu( +-chdir='"$check_tool_path"')? +(fmt|version)( +'"$check_tool_arg"')*$'
+trivy_flag='--severity +[A-Z,]+|--exit-code +[0-9]+|--format +(table|json)|--skip-dirs +'"$check_tool_path"
+trivy_shape='^trivy +(config +--config +(""|'"''"')( +('"$trivy_flag"'))* +'"$check_tool_path"'( +('"$trivy_flag"'))*|version( +--format +(table|json))?)$'
+uv_venv_shape='^uv +venv +--no-config +--no-python-downloads( +--python +[0-9]+(\.[0-9]+)*)? +'"$check_tool_path"'$'
+uv_install_shape='^uv +pip +install +--no-config +--no-build +--python +'"$check_tool_path"'/bin/python( +'"$check_tool_pin"')+$'
+# shellcheck disable=SC2016  # single-quoted regex: $ is a literal char, not a variable
+check_tool_anchor='(^|[|;&`$( ])'
+if printf '%s' "$stripped_cmd" | grep -Eqi "${check_tool_anchor}tofu([[:space:]]|\$)" && [[ ! "$cmd" =~ $tofu_shape ]]; then
+  emit_deny "tofu_shape" "tofu is allowed only as a single command: tofu [-chdir=<dir>] fmt|version"
+fi
+if printf '%s' "$stripped_cmd" | grep -Eqi "${check_tool_anchor}trivy([[:space:]]|\$)" && [[ ! "$cmd" =~ $trivy_shape ]]; then
+  emit_deny "trivy_shape" "trivy is allowed only as a single command: trivy config --config '' [--severity <levels>] [--exit-code <n>] [--format table|json] [--skip-dirs <dir>] <path>, or trivy version [--format table|json]"
+fi
+if printf '%s' "$stripped_cmd" | grep -Eqi "${check_tool_anchor}uvx?([[:space:]]|\$)" && [[ ! "$cmd" =~ $uv_venv_shape && ! "$cmd" =~ $uv_install_shape ]]; then
+  emit_deny "uv_shape" "uv is allowed only as a single command: uv venv --no-config --no-python-downloads [--python <version>] <path>, or uv pip install --no-config --no-build --python <path>/bin/python <name>==<version> ..."
+fi
+
 # pandoc's filter/engine flags execute external scripts or binaries as part of
 # conversion (--filter/--lua-filter run arbitrary Lua or executables; -F is the
 # short form of --filter; --pdf-engine invokes an external PDF toolchain). The
@@ -315,8 +362,15 @@ allowed_patterns=(
   # terraform_validate pre-commit hook. apply/destroy/import/state/login/console
   # are pre-blocked above; plain `init` (without -backend=false) is also blocked.
   "^terraform\s+(fmt|validate|plan|show|output|providers|graph|version|test|init)\b"
+  # tofu, trivy and uv: the shapes the local check tools pre-block above names
+  # and checks against the whole command.
+  "^tofu(\s+-chdir=[^[:space:]]+)?\s+(fmt|version)\b"
+  "^trivy\s+(config|version)\b"
+  "^uv\s+(venv|pip\s+install)\b"
   # terragrunt: same shape as terraform. run-all/aws-provider-patch are pre-blocked.
-  "^terragrunt\s+(fmt|validate|plan|show|output|providers|graph|version|init|hclfmt|hclvalidate)\b"
+  # `hcl format`, and its alias `hcl fmt`, replace hclfmt. It parses and
+  # reformats without evaluating the configuration.
+  "^terragrunt\s+(fmt|validate|plan|show|output|providers|graph|version|init|hclfmt|hclvalidate|hcl\s+(format|fmt))\b"
   # tflint: lint runs only. --init (plugin download) is pre-blocked above.
   "^tflint\b"
   # tfsec: scanner runs only. --update (rule DB refresh) is pre-blocked above.

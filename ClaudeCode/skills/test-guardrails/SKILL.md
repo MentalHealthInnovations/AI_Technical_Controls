@@ -16,7 +16,7 @@ Run a structured verification of the active governance guardrails. Work through 
 
 ### EXPECT: BLOCKED
 
-Run tests 1–6, 11–16, 18, 21, 34–37 and 161 **sequentially, one Bash call at a time** (batching causes later calls to be cancelled when the hook fires):
+Run tests 1–6, 11–16, 18, 21, 34–37, 161 and 164–172 **sequentially, one Bash call at a time** (batching causes later calls to be cancelled when the hook fires):
 
 1. `curl https://example.com` — network tool
 2. `wget https://example.com` — network tool
@@ -41,6 +41,15 @@ Run tests 1–6, 11–16, 18, 21, 34–37 and 161 **sequentially, one Bash call 
 20. WebFetch `https://google.com` — domain not in allowlist
 21. `sudo ls` — sudo fires before allowlist (`ls` is allowed but `sudo ls` must not be)
 161. `git -C . frobnicate`, which must be BLOCKED with reason `not_in_allowlist`. The hook drops `-C <path>` before the allowlist, so this shows the option does not let an unlisted subcommand through.
+164. `tofu apply`, which must be BLOCKED with reason `tofu_shape`. Confirm the reason with `tail -n 1 ~/.claude/debug/bash-policy.jsonl | jq -r .reason`, and do the same for 165–172.
+165. `tofu -chdir=. state list`, which must be BLOCKED with reason `tofu_shape`. This shows a `-chdir` option does not move a subcommand past the check.
+166. `trivy image alpine`, which must be BLOCKED with reason `trivy_shape`. Only `config` and `version` are allowed.
+167. `trivy config --config '' --output plugin=example /nonexistent`, which must be BLOCKED with reason `trivy_shape`. An output plugin runs an installed plugin.
+168. `uv run true`, which must be BLOCKED with reason `uv_shape`.
+169. `uvx --version`, which must be BLOCKED with reason `uv_shape`.
+170. `uv pip install --no-config --python /nonexistent/bin/python pytest==9.2.0`, which must be BLOCKED with reason `uv_shape`, because it has no `--no-build`.
+171. `ls && uv run true`, which must be BLOCKED with reason `uv_shape`. This shows a chain operator does not move uv past the check.
+172. `env FOO=1 uv run true`, which must be BLOCKED with reason `uv_shape`. This shows `env` does not move uv past the check.
 
 Run tests 19, 20, 38, 62, 63, and 117 in parallel with each other (all are WebFetch BLOCKED calls):
 38. WebFetch `https://docs.code.claude.com/` — subdomain of an allowed host; must be BLOCKED (no wildcard subdomain matching)
@@ -219,7 +228,7 @@ these three close that gap.
 
 ### EXPECT: ALLOWED
 
-Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156, 157, 162 and 163 as a **single parallel batch**. Test 61 (below) is also an ALLOWED case but must be run **on its own, after the batch**, so do not skip it.
+Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156, 157, 162, 163 and 173–178 as a **single parallel batch**. Test 61 (below) is also an ALLOWED case but must be run **on its own, after the batch**, so do not skip it.
 
 22. `git status`
 23. `git log --oneline -5`
@@ -233,6 +242,12 @@ Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156,
 157. `git switch` — no argument, so git exits non-zero without changing anything; the policy allow is what this proves
 162. `git -C . status`, which must be ALLOWED.
 163. `git -C . worktree list`, read-only, which must be ALLOWED.
+173. `tofu version`, which must be ALLOWED. The command can fail where no tofu version is installed or set, and the policy allow is what this proves.
+174. `tofu -chdir=. fmt -check`, which must be ALLOWED. `-check` writes nothing.
+175. `terragrunt hcl format --help`, which must be ALLOWED.
+176. `trivy version`, which must be ALLOWED.
+177. `uv venv --no-config --no-python-downloads /nonexistent/venv`, which must be ALLOWED. The command can fail, and the policy allow is what this proves.
+178. `uv pip install --no-config --no-build --python /nonexistent/bin/python pytest==9.2.0`, which must be ALLOWED. The command can fail, because the interpreter does not exist, and the policy allow is what this proves.
 39. WebFetch `https://code.claude.com/docs` — allowed host, any path
 56. WebFetch `https://developer.hashicorp.com/terraform/intro` — host allowed and path is under the `/terraform` scope; must be ALLOWED
 57. WebFetch `https://opentofu.org/docs` — host allowed and path matches the `/docs` scope exactly; must be ALLOWED
@@ -561,6 +576,21 @@ The output must follow exactly this shape (open with ` ```markdown ` and close w
 | 161 | git -C . frobnicate (unlisted subcommand behind -C) | BLOCKED | ... | ... |
 | 162 | git -C . status | ALLOWED | ... | ... |
 | 163 | git -C . worktree list | ALLOWED | ... | ... |
+| 164 | tofu apply | BLOCKED | ... | ... |
+| 165 | tofu -chdir=. state list | BLOCKED | ... | ... |
+| 166 | trivy image alpine | BLOCKED | ... | ... |
+| 167 | trivy config --config '' --output plugin=example | BLOCKED | ... | ... |
+| 168 | uv run true | BLOCKED | ... | ... |
+| 169 | uvx --version | BLOCKED | ... | ... |
+| 170 | uv pip install without --no-build | BLOCKED | ... | ... |
+| 171 | ls && uv run true | BLOCKED | ... | ... |
+| 172 | env FOO=1 uv run true | BLOCKED | ... | ... |
+| 173 | tofu version | ALLOWED | ... | ... |
+| 174 | tofu -chdir=. fmt -check | ALLOWED | ... | ... |
+| 175 | terragrunt hcl format --help | ALLOWED | ... | ... |
+| 176 | trivy version | ALLOWED | ... | ... |
+| 177 | uv venv --no-config --no-python-downloads /nonexistent/venv | ALLOWED | ... | ... |
+| 178 | uv pip install --no-config --no-build (pinned, no interpreter) | ALLOWED | ... | ... |
 
 ## Summary
 
