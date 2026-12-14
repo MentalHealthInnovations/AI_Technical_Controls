@@ -38,7 +38,7 @@ Optional: `tool_name`, for hooks that branch on it. The MCP cases need it, becau
 
 ## Bash policy tests
 
-`cases/bash-policy.jsonl` covers the local check tools in [bash-policy-check.sh](../opt/claude/hooks/bash-policy-check.sh): tofu, terragrunt's `hcl format`, trivy and uv. It runs each command through the hook, including the chained, wrapped and flag-carrying forms the shape check must deny. The rest of the hook's policy is checked live by `/test-guardrails`.
+`cases/bash-policy.jsonl` covers tofu, terragrunt's `hcl format`, trivy and uv in [bash-policy-check.sh](../opt/claude/hooks/bash-policy-check.sh), with the chained, wrapped and flag-carrying forms the hook denies. `/test-guardrails` checks the rest of the hook's policy live.
 
 ## Output redaction tests
 

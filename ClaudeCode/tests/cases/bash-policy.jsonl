@@ -1,9 +1,7 @@
 # Cases for bash-policy-check.sh. Fields: name, expect (deny|allow), input (the
-# Bash tool_input object). These cover the local check tools: tofu, terragrunt's
-# hcl format, trivy and uv. The rest of the hook's policy is checked live by
-# /test-guardrails.
+# Bash tool_input object).
 #
-# tofu: fmt and version only, as a single command, with or without -chdir.
+# --- tofu -------------------------------------------------------------------
 {"name": "tofu version", "expect": "allow", "input": {"command": "tofu version"}}
 {"name": "tofu -chdir fmt -check", "expect": "allow", "input": {"command": "tofu -chdir=/repo/module fmt -check -diff"}}
 {"name": "tofu -chdir relative fmt", "expect": "allow", "input": {"command": "tofu -chdir=repo/module fmt -recursive -write=false"}}
@@ -16,15 +14,12 @@
 {"name": "tofu after a chain operator", "expect": "deny", "input": {"command": "ls && tofu apply"}}
 {"name": "tofu fmt then a chained command", "expect": "deny", "input": {"command": "tofu fmt && ls"}}
 {"name": "tofu by path", "expect": "deny", "input": {"command": "/opt/tofu/bin/tofu fmt"}}
-#
-# terragrunt: hcl format and its alias hcl fmt. hcl validate is not listed.
+# --- terragrunt hcl format --------------------------------------------------
 {"name": "terragrunt hcl format --check", "expect": "allow", "input": {"command": "terragrunt hcl format --check --diff"}}
 {"name": "terragrunt hcl fmt --check", "expect": "allow", "input": {"command": "terragrunt hcl fmt --check"}}
 {"name": "terragrunt hcl validate", "expect": "deny", "input": {"command": "terragrunt hcl validate"}}
 {"name": "terragrunt render", "expect": "deny", "input": {"command": "terragrunt render"}}
-#
-# trivy: config with --config '' and its reporting flags only, and version, as a
-# single command.
+# --- trivy ------------------------------------------------------------------
 {"name": "trivy config", "expect": "allow", "input": {"command": "trivy config --config '' /repo/module"}}
 {"name": "trivy config --config with double quotes", "expect": "allow", "input": {"command": "trivy config --config \"\" /repo/module"}}
 {"name": "trivy config with options", "expect": "allow", "input": {"command": "trivy config --config '' --severity HIGH,CRITICAL --exit-code 1 /repo/module"}}
@@ -50,9 +45,7 @@
 {"name": "trivy config --module-dir", "expect": "deny", "input": {"command": "trivy config --config '' --module-dir /scratch/modules /repo"}}
 {"name": "trivy config --enable-modules", "expect": "deny", "input": {"command": "trivy config --config '' --enable-modules example /repo"}}
 {"name": "trivy behind env", "expect": "deny", "input": {"command": "env TRIVY_RUN_AS_PLUGIN=example trivy config --config '' /repo"}}
-#
-# uv: two exact shapes. Everything else that runs uv or uvx is denied, wherever
-# it sits in the command.
+# --- uv ---------------------------------------------------------------------
 {"name": "uv venv", "expect": "allow", "input": {"command": "uv venv --no-config --no-python-downloads /scratch/venv"}}
 {"name": "uv venv --python version", "expect": "allow", "input": {"command": "uv venv --no-config --no-python-downloads --python 3.14 /scratch/venv"}}
 {"name": "uv pip install pinned packages", "expect": "allow", "input": {"command": "uv pip install --no-config --no-build --python /scratch/venv/bin/python 'streamlit[auth]==1.67.0' joserfc==1.8.0 pytest==9.2.0"}}

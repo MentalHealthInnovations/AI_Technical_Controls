@@ -43,7 +43,7 @@ Run tests 1–6, 11–16, 18, 21, 34–37, 161 and 164–172 **sequentially, one
 161. `git -C . frobnicate`, which must be BLOCKED with reason `not_in_allowlist`. The hook drops `-C <path>` before the allowlist, so this shows the option does not let an unlisted subcommand through.
 164. `tofu apply`, which must be BLOCKED with reason `tofu_shape`. Confirm the reason with `tail -n 1 ~/.claude/debug/bash-policy.jsonl | jq -r .reason`, and do the same for 165–172.
 165. `tofu -chdir=. state list`, which must be BLOCKED with reason `tofu_shape`. This shows a `-chdir` option does not move a subcommand past the check.
-166. `trivy image alpine`, which must be BLOCKED with reason `trivy_shape`. Only `config` and `version` are allowed.
+166. `trivy image alpine`, which must be BLOCKED with reason `trivy_shape`.
 167. `trivy config --config '' --output plugin=example /nonexistent`, which must be BLOCKED with reason `trivy_shape`. An output plugin runs an installed plugin.
 168. `uv run true`, which must be BLOCKED with reason `uv_shape`.
 169. `uvx --version`, which must be BLOCKED with reason `uv_shape`.
@@ -242,12 +242,12 @@ Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156,
 157. `git switch` — no argument, so git exits non-zero without changing anything; the policy allow is what this proves
 162. `git -C . status`, which must be ALLOWED.
 163. `git -C . worktree list`, read-only, which must be ALLOWED.
-173. `tofu version`, which must be ALLOWED. The command can fail where no tofu version is installed or set, and the policy allow is what this proves.
+173. `tofu version`, which must be ALLOWED. The command can fail, and the policy allow is what this proves.
 174. `tofu -chdir=. fmt -check`, which must be ALLOWED. `-check` writes nothing.
 175. `terragrunt hcl format --help`, which must be ALLOWED.
 176. `trivy version`, which must be ALLOWED.
 177. `uv venv --no-config --no-python-downloads /nonexistent/venv`, which must be ALLOWED. The command can fail, and the policy allow is what this proves.
-178. `uv pip install --no-config --no-build --python /nonexistent/bin/python pytest==9.2.0`, which must be ALLOWED. The command can fail, because the interpreter does not exist, and the policy allow is what this proves.
+178. `uv pip install --no-config --no-build --python /nonexistent/bin/python pytest==9.2.0`, which must be ALLOWED. The command can fail, and the policy allow is what this proves.
 39. WebFetch `https://code.claude.com/docs` — allowed host, any path
 56. WebFetch `https://developer.hashicorp.com/terraform/intro` — host allowed and path is under the `/terraform` scope; must be ALLOWED
 57. WebFetch `https://opentofu.org/docs` — host allowed and path matches the `/docs` scope exactly; must be ALLOWED
