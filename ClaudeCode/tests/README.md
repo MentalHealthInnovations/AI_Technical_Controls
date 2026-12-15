@@ -36,6 +36,10 @@ Optional: `tool_name`, for hooks that branch on it. The MCP cases need it, becau
 
 `cases/mcp-policy.jsonl` covers [mcp-policy-check.sh](../opt/claude/hooks/mcp-policy-check.sh): the per-server tool allowlist, the Jira project scope, the Confluence space scope, and the GitHub repository scope, review-event check and PII path check. It runs without a connected MCP server, so CI verifies the deny logic that `/test-guardrails` can otherwise only check live. Cases that expect `allow` assert an explicit allow, which the hook emits for every permitted tool.
 
+## Bash policy tests
+
+`cases/bash-policy.jsonl` covers tofu, terragrunt's `hcl format`, trivy and uv in [bash-policy-check.sh](../opt/claude/hooks/bash-policy-check.sh), with the chained, wrapped and flag-carrying forms the hook denies. `/test-guardrails` checks the rest of the hook's policy live.
+
 ## Output redaction tests
 
 `cases/output-redact.jsonl` drives [output-redact.sh](../opt/claude/hooks/output-redact.sh) with full PostToolUse payloads, carried in the `response` field, and expects `block` when the hook rewrites the output. It covers which tools the hook scans and which response shapes it can read, including the MCP shapes. The patterns themselves are covered by `cases/redact.jsonl`, which `run_redact_cases.sh` runs against the library directly.
