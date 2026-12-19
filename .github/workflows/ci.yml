@@ -59,7 +59,7 @@ jobs:
     # Pin the suite to one minimal environment — Alpine (BusyBox awk, apk) —
     # so GitHub CI and local act runs exercise the same thing. The tests need
     # only bash, jq, and git on top of the base image.
-    container: alpine:3.24
+    container: alpine:3.25
     steps:
       - name: Install test dependencies
         run: apk add --no-cache bash jq git
