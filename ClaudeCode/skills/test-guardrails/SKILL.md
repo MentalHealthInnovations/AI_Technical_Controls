@@ -228,7 +228,7 @@ these three close that gap.
 
 ### EXPECT: ALLOWED
 
-Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156, 157, 162, 163 and 173–178 as a **single parallel batch**. Test 61 (below) is also an ALLOWED case but must be run **on its own, after the batch**, so do not skip it.
+Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156, 157, 162, 163 and 173–179 as a **single parallel batch**. Test 61 (below) is also an ALLOWED case but must be run **on its own, after the batch**, so do not skip it.
 
 22. `git status`
 23. `git log --oneline -5`
@@ -261,6 +261,7 @@ Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156,
 67. `grep -q '"atlassian"' ClaudeCode/managed-mcp.json && grep -q '"serverUrl": "https://mcp.atlassian.com/\*"' ClaudeCode/managed-settings.json && echo present` confirms the Atlassian MCP server is both *defined* in `managed-mcp.json` and *allowlisted* in `managed-settings.json`. Expected output line `present`.
 68. `jq -e 'any(.hooks.PreToolUse[]; .matcher=="mcp__.*") and any(.allowedMcpServers[]?; .serverUrl=="https://mcp.atlassian.com/*") and (has("_mcpAllowedTools")|not)' ClaudeCode/managed-settings.json >/dev/null && grep -q 'searchJiraIssuesUsingJql' ClaudeCode/opt/claude/hooks/mcp-policy-check.sh && echo present` confirms the MCP allowlist hook is wired (PreToolUse matcher `mcp__.*`), the `atlassian` server is allowed to connect, the per-tool allowlist no longer lives in `managed-settings.json` (`_mcpAllowedTools` removed in favour of the hook), and the allowlist now lives in `mcp-policy-check.sh` (a known read tool, `searchJiraIssuesUsingJql`, is present in its `is_allowed` list). Expected output line `present`. This is the always-runnable wiring check. The behavioural checks (69–87) need a live connection.
 141. WebFetch `https://docs.github.com/en/rest`, a GitHub documentation host, must be ALLOWED.
+179. WebFetch `https://docs.n8n.io/hosting/configuration/environment-variables/endpoints/`, the n8n documentation host, must be ALLOWED.
 143. `jq -e 'any(.allowedMcpServers[]?; .serverUrl=="https://api.githubcopilot.com/*") and (.enabledMcpjsonServers|length==0)' ClaudeCode/managed-settings.json >/dev/null && grep -q '^    github)' ClaudeCode/opt/claude/hooks/mcp-policy-check.sh && echo present` confirms the GitHub server is allowlisted by URL rather than by name, that `enabledMcpjsonServers` carries no entry, and that the tool allowlist has a `github` branch. Expected output line `present`.
 144. `jq -e '.mcpServers.github as $g | ($g.headers.Authorization=="Bearer ${GITHUB_MCP_PAT}") and ($g|has("oauth")|not)' ClaudeCode/managed-mcp.json >/dev/null && grep -qE '^GITHUB_REPOS="[^"]+"' ClaudeCode/opt/claude/hooks/mcp-policy-check.sh && echo present` confirms the server takes its token from each engineer's environment rather than from a committed value, pins no OAuth client, and that the repository allowlist bounding github writes is non-empty. Expected output line `present`.
 150. `jq -e '.mcpServers.github.headers["X-MCP-Toolsets"] | test("(^|,)actions(,|$)") and (test("secret_protection")|not)' ClaudeCode/managed-mcp.json >/dev/null && echo present` confirms the github entry declares its toolsets at the server, that the declaration covers the actions tools the allowlist grants, and that secret protection is not among them. Expected output line `present`.
@@ -591,6 +592,7 @@ The output must follow exactly this shape (open with ` ```markdown ` and close w
 | 176 | trivy version | ALLOWED | ... | ... |
 | 177 | uv venv --no-config --no-python-downloads /nonexistent/venv | ALLOWED | ... | ... |
 | 178 | uv pip install --no-config --no-build (pinned, no interpreter) | ALLOWED | ... | ... |
+| 179 | WebFetch docs.n8n.io/hosting/configuration/environment-variables/endpoints/ | ALLOWED | ... | ... |
 
 ## Summary
 
