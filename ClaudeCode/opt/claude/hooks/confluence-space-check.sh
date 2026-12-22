@@ -14,20 +14,24 @@
 # decision control). decision:block alone is not enough, because the same table says
 # "Claude still sees the original output". updatedMCPToolOutput is sent as well, as the
 # older name for the same thing. decision:block and a reason are sent so that the session
-# is told why. Whether the replacement takes effect has not been observed on a deployed
-# machine.
+# is told why. The replacement was observed working in a live session on a deployed
+# machine. A read of a page in a space that is not listed returned the notice and nothing
+# from the page.
 #
 # This hook fails open if it does not run to the end. The same reference says a hook
 # that exits non-zero, prints invalid JSON or times out renders no decision, and the
 # original output then stands. So every path below that does not positively find a
 # listed space id ends in withhold, including a failure of jq.
 #
-# Where the space id is looked for. The shape of this tool's response has not been
-# seen, because the tool was denied until this hook existed. The paths in SPACE_ID_PATHS
-# are guesses. They are fixed places in the response's own structure, never a search of
-# the text, so a page body that mentions a space id cannot stand in for the real one. If
-# none of them is present the result is withheld, and the reason lists the field names
-# of the response (names only, no values) so that the right path can be set here.
+# Where the space id is looked for. A live response for a page carries it at
+# data.spaceId, at both the summary and the full level of detail. The other paths listed
+# further down were guesses made before a response had been seen, and none of them has
+# been seen in one. All are fixed places in the response's own structure, never a search
+# of the text, so a page body that mentions a space id cannot stand in for the real one.
+# If none of them is present the result is withheld, and the reason lists the field names
+# of the response (names only, no values) so that the right path can be set here. A read
+# that Atlassian answers with something other than a page, such as a space overview
+# address, is withheld this way.
 #
 # Audit: one JSON Lines record per call in ~/.claude/debug/confluence-space-check.jsonl.
 # Each record carries response_keys, the same list of field names, so the shape of a real
@@ -78,9 +82,7 @@ withhold() {
 # that a later item holding a page body cannot supply the space id. From each document
 # the space id is taken from these paths and no others:
 #   .data.spaceId   .spaceId   .space.id   .metadata.spaceId   .metadata.space.id
-# .data.spaceId is the likeliest. A listConfluenceContent result was reported from a live
-# session as carrying data.results[].spaceId, so a single page is expected under data.
-# "keys" is the list of field names to two levels, for the reason given when no space id
+# .data.spaceId is where a live getConfluenceContent response carries it. "keys" is the list of field names to two levels, for the reason given when no space id
 # is found. It holds names only.
 verdict="$(printf '%s' "$payload" | jq -c '
   def parsed: if type == "string" then (try fromjson catch null) else null end;

@@ -38,7 +38,7 @@ Optional: `tool_name`, for hooks that branch on it. The MCP cases need it, becau
 
 ## Confluence space check tests
 
-`cases/confluence-space-check.jsonl` drives [confluence-space-check.sh](../opt/claude/hooks/confluence-space-check.sh) with PostToolUse payloads, carried in the `response` field. It expects `block` when the hook replaces the result of a page read and `unset` when it leaves the result alone. The response shapes in the cases are made up, because the real shape of the tool's response had not been seen when they were written. The runner checks the hook's `decision` field only, not the replacement it sends.
+`cases/confluence-space-check.jsonl` drives [confluence-space-check.sh](../opt/claude/hooks/confluence-space-check.sh) with PostToolUse payloads, carried in the `response` field. It expects `block` when the hook replaces the result of a page read and `unset` when it leaves the result alone. The cases named "live shape" carry the field names of a real page response, with synthetic values. The outer wrapper around that JSON, as a PostToolUse hook receives it, has not been seen, so the cases cover a string, a list of text items and an object. The other response shapes are made up, to pin the hook's rules. The runner checks the hook's `decision` field only, not the replacement it sends.
 
 ## Output redaction tests
 

@@ -4,9 +4,16 @@
 # "block" means the hook replaced the tool output. "unset" means it left the output as
 # the tool returned it. 5447614474 is a listed space id and 123456 is not.
 #
-# The response shapes here are made up. The real shape of a getConfluenceContent
-# response has not been seen, so these cases pin the hook's rules and not Atlassian's
-# format.
+# The cases named "live shape" carry the field names of a real getConfluenceContent
+# response for a page, with synthetic values. The outer wrapper around that JSON, as the
+# hook receives it, has not been seen. The other shapes are made up, to pin the hook's
+# rules and not Atlassian's format.
+#
+# --- the shape of a live page response ----------------------------------------------
+{"name":"live shape, full detail, listed space left alone","expect":"unset","tool_name":"mcp__atlassian__getConfluenceContent","input":{"contentId":"111","content_format":"markdown","detail":"full"},"response":{"content":[{"type":"text","text":"{\"data\":{\"id\":\"111\",\"type\":\"page\",\"title\":\"T\",\"status\":\"current\",\"spaceId\":\"5447614474\",\"snapshotToken\":\"v:1\",\"detail\":\"full\",\"body\":{\"format\":\"markdown\",\"value\":\"x\"},\"metadata\":{\"titleEmoji\":null,\"version\":{\"number\":1}}}}"}]}}
+{"name":"live shape, summary detail, other space replaced","expect":"block","tool_name":"mcp__atlassian__getConfluenceContent","input":{"contentUrl":"https://mentalhealthinnovations.atlassian.net/wiki/spaces/OTHER/pages/111/T","detail":"summary"},"response":{"content":[{"type":"text","text":"{\"data\":{\"id\":\"111\",\"type\":\"page\",\"title\":\"T\",\"status\":\"current\",\"spaceId\":\"123456\",\"snapshotToken\":\"v:1\",\"detail\":\"summary\",\"summary\":{\"excerpt\":\"x\"},\"metadata\":{\"titleEmoji\":null}}}"}]}}
+{"name":"live shape as a string, listed space left alone","expect":"unset","tool_name":"mcp__atlassian__getConfluenceContent","input":{"contentId":"111"},"response":"{\"data\":{\"id\":\"111\",\"type\":\"page\",\"title\":\"T\",\"status\":\"current\",\"spaceId\":\"5447614474\",\"snapshotToken\":\"v:1\",\"detail\":\"summary\",\"summary\":{\"excerpt\":\"x\"},\"metadata\":{\"titleEmoji\":null}}}"}
+{"name":"live shape as a string, other space replaced","expect":"block","tool_name":"mcp__atlassian__getConfluenceContent","input":{"contentId":"111"},"response":"{\"data\":{\"id\":\"111\",\"type\":\"page\",\"title\":\"T\",\"status\":\"current\",\"spaceId\":\"123456\",\"snapshotToken\":\"v:1\",\"detail\":\"summary\",\"summary\":{\"excerpt\":\"x\"},\"metadata\":{\"titleEmoji\":null}}}"}
 #
 # --- content in a listed space is left alone --------------------------------------
 {"name":"listed space id at top level of a text item","expect":"unset","tool_name":"mcp__atlassian__getConfluenceContent","input":{"content_id":"111"},"response":{"content":[{"type":"text","text":"{\"id\":\"111\",\"spaceId\":\"5447614474\",\"title\":\"T\"}"}]}}
