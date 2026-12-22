@@ -78,6 +78,8 @@
 {"name":"confluence space lookup by allowlisted id allowed","expect":"allow","tool_name":"mcp__atlassian__getConfluenceSpace","input":{"spaceIdOrKey":"5447614474"}}
 {"name":"confluence space lookup by other key denied","expect":"deny","tool_name":"mcp__atlassian__getConfluenceSpace","input":{"spaceIdOrKey":"MPSC"}}
 {"name":"confluence space lookup by listed alias allowed","expect":"allow","tool_name":"mcp__atlassian__getConfluenceSpace","input":{"spaceIdOrKey":"PMQMS"}}
+{"name":"confluence space lookup by second listed key allowed","expect":"allow","tool_name":"mcp__atlassian__getConfluenceSpace","input":{"spaceIdOrKey":"COUNS"}}
+{"name":"confluence listing in second listed space allowed","expect":"allow","tool_name":"mcp__atlassian__listConfluenceContent","input":{"type":"page","spaceId":"5415796780"}}
 {"name":"confluence space lookup by other id denied","expect":"deny","tool_name":"mcp__atlassian__getConfluenceSpace","input":{"spaceIdOrKey":"123456"}}
 {"name":"confluence personal space lookup denied","expect":"deny","tool_name":"mcp__atlassian__getConfluenceSpace","input":{"spaceIdOrKey":"~5b10ac8d82e05b22cc7d4ef5"}}
 {"name":"confluence space lookup with no space denied","expect":"deny","tool_name":"mcp__atlassian__getConfluenceSpace","input":{}}

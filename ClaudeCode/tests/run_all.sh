@@ -18,6 +18,7 @@ declare -a suites=(
   "mcp-policy-check.sh|mcp-policy.jsonl"
   "output-redact.sh|output-redact.jsonl"
   "confluence-space-check.sh|confluence-space-check.jsonl"
+  "bash-policy-check.sh|bash-policy.jsonl"
 )
 
 overall_fail=0

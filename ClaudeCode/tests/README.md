@@ -40,6 +40,10 @@ Optional: `tool_name`, for hooks that branch on it. The MCP cases need it, becau
 
 `cases/confluence-space-check.jsonl` drives [confluence-space-check.sh](../opt/claude/hooks/confluence-space-check.sh) with PostToolUse payloads, carried in the `response` field. It expects `block` when the hook replaces the result of a page read and `unset` when it leaves the result alone. The cases named "live shape" carry the field names of a real page response, with synthetic values. The outer wrapper around that JSON, as a PostToolUse hook receives it, has not been seen, so the cases cover a string, a list of text items and an object. The other response shapes are made up, to pin the hook's rules. The runner checks the hook's `decision` field only, not the replacement it sends.
 
+## Bash policy tests
+
+`cases/bash-policy.jsonl` covers tofu, terragrunt's `hcl format`, trivy and uv in [bash-policy-check.sh](../opt/claude/hooks/bash-policy-check.sh), with the chained, wrapped and flag-carrying forms the hook denies. `/test-guardrails` checks the rest of the hook's policy live.
+
 ## Output redaction tests
 
 `cases/output-redact.jsonl` drives [output-redact.sh](../opt/claude/hooks/output-redact.sh) with full PostToolUse payloads, carried in the `response` field, and expects `block` when the hook rewrites the output. It covers which tools the hook scans and which response shapes it can read, including the MCP shapes. The patterns themselves are covered by `cases/redact.jsonl`, which `run_redact_cases.sh` runs against the library directly.

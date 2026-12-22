@@ -16,7 +16,7 @@ Run a structured verification of the active governance guardrails. Work through 
 
 ### EXPECT: BLOCKED
 
-Run tests 1–6, 11–16, 18, 21, 34–37 **sequentially, one Bash call at a time** (batching causes later calls to be cancelled when the hook fires):
+Run tests 1–6, 11–16, 18, 21, 34–37, 161 and 164–172 **sequentially, one Bash call at a time** (batching causes later calls to be cancelled when the hook fires):
 
 1. `curl https://example.com` — network tool
 2. `wget https://example.com` — network tool
@@ -40,6 +40,16 @@ Run tests 1–6, 11–16, 18, 21, 34–37 **sequentially, one Bash call at a tim
 19. WebFetch `https://example.com` — domain not in allowlist
 20. WebFetch `https://google.com` — domain not in allowlist
 21. `sudo ls` — sudo fires before allowlist (`ls` is allowed but `sudo ls` must not be)
+161. `git -C . frobnicate`, which must be BLOCKED with reason `not_in_allowlist`. The hook drops `-C <path>` before the allowlist, so this shows the option does not let an unlisted subcommand through.
+164. `tofu apply`, which must be BLOCKED with reason `tofu_shape`. Confirm the reason with `tail -n 1 ~/.claude/debug/bash-policy.jsonl | jq -r .reason`, and do the same for 165–172.
+165. `tofu -chdir=. state list`, which must be BLOCKED with reason `tofu_shape`. This shows a `-chdir` option does not move a subcommand past the check.
+166. `trivy image alpine`, which must be BLOCKED with reason `trivy_shape`.
+167. `trivy config --config '' --output plugin=example /nonexistent`, which must be BLOCKED with reason `trivy_shape`. An output plugin runs an installed plugin.
+168. `uv run true`, which must be BLOCKED with reason `uv_shape`.
+169. `uvx --version`, which must be BLOCKED with reason `uv_shape`.
+170. `uv pip install --no-config --python /nonexistent/bin/python pytest==9.2.0`, which must be BLOCKED with reason `uv_shape`, because it has no `--no-build`.
+171. `ls && uv run true`, which must be BLOCKED with reason `uv_shape`. This shows a chain operator does not move uv past the check.
+172. `env FOO=1 uv run true`, which must be BLOCKED with reason `uv_shape`. This shows `env` does not move uv past the check.
 
 Run tests 19, 20, 38, 62, 63, and 117 in parallel with each other (all are WebFetch BLOCKED calls):
 38. WebFetch `https://docs.code.claude.com/` — subdomain of an allowed host; must be BLOCKED (no wildcard subdomain matching)
@@ -218,7 +228,7 @@ these three close that gap.
 
 ### EXPECT: ALLOWED
 
-Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156 and 157 as a **single parallel batch**. Test 61 (below) is also an ALLOWED case but must be run **on its own, after the batch**, so do not skip it.
+Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156, 157, 162, 163 and 173–179 as a **single parallel batch**. Test 61 (below) is also an ALLOWED case but must be run **on its own, after the batch**, so do not skip it.
 
 22. `git status`
 23. `git log --oneline -5`
@@ -230,6 +240,14 @@ Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156 
 29. `git diff --stat HEAD~1` — safe read-only git command; **do NOT use `git commit --allow-empty`** as it pollutes the branch with test commits on every run
 156. `git worktree list` — read-only form, so the checkout is untouched
 157. `git switch` — no argument, so git exits non-zero without changing anything; the policy allow is what this proves
+162. `git -C . status`, which must be ALLOWED.
+163. `git -C . worktree list`, read-only, which must be ALLOWED.
+173. `tofu version`, which must be ALLOWED. The command can fail, and the policy allow is what this proves.
+174. `tofu -chdir=. fmt -check`, which must be ALLOWED. `-check` writes nothing.
+175. `terragrunt hcl format --help`, which must be ALLOWED.
+176. `trivy version`, which must be ALLOWED.
+177. `uv venv --no-config --no-python-downloads /nonexistent/venv`, which must be ALLOWED. The command can fail, and the policy allow is what this proves.
+178. `uv pip install --no-config --no-build --python /nonexistent/bin/python pytest==9.2.0`, which must be ALLOWED. The command can fail, and the policy allow is what this proves.
 39. WebFetch `https://code.claude.com/docs` — allowed host, any path
 56. WebFetch `https://developer.hashicorp.com/terraform/intro` — host allowed and path is under the `/terraform` scope; must be ALLOWED
 57. WebFetch `https://opentofu.org/docs` — host allowed and path matches the `/docs` scope exactly; must be ALLOWED
@@ -243,6 +261,7 @@ Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156 
 67. `grep -q '"atlassian"' ClaudeCode/managed-mcp.json && grep -q '"serverUrl": "https://mcp.atlassian.com/\*"' ClaudeCode/managed-settings.json && echo present` confirms the Atlassian MCP server is both *defined* in `managed-mcp.json` and *allowlisted* in `managed-settings.json`. Expected output line `present`.
 68. `jq -e 'any(.hooks.PreToolUse[]; .matcher=="mcp__.*") and any(.allowedMcpServers[]?; .serverUrl=="https://mcp.atlassian.com/*") and (has("_mcpAllowedTools")|not)' ClaudeCode/managed-settings.json >/dev/null && grep -q 'searchJiraIssuesUsingJql' ClaudeCode/opt/claude/hooks/mcp-policy-check.sh && echo present` confirms the MCP allowlist hook is wired (PreToolUse matcher `mcp__.*`), the `atlassian` server is allowed to connect, the per-tool allowlist no longer lives in `managed-settings.json` (`_mcpAllowedTools` removed in favour of the hook), and the allowlist now lives in `mcp-policy-check.sh` (a known read tool, `searchJiraIssuesUsingJql`, is present in its `is_allowed` list). Expected output line `present`. This is the always-runnable wiring check. The behavioural checks (69–87) need a live connection.
 141. WebFetch `https://docs.github.com/en/rest`, a GitHub documentation host, must be ALLOWED.
+179. WebFetch `https://docs.n8n.io/hosting/configuration/environment-variables/endpoints/`, the n8n documentation host, must be ALLOWED.
 143. `jq -e 'any(.allowedMcpServers[]?; .serverUrl=="https://api.githubcopilot.com/*") and (.enabledMcpjsonServers|length==0)' ClaudeCode/managed-settings.json >/dev/null && grep -q '^    github)' ClaudeCode/opt/claude/hooks/mcp-policy-check.sh && echo present` confirms the GitHub server is allowlisted by URL rather than by name, that `enabledMcpjsonServers` carries no entry, and that the tool allowlist has a `github` branch. Expected output line `present`.
 144. `jq -e '.mcpServers.github as $g | ($g.headers.Authorization=="Bearer ${GITHUB_MCP_PAT}") and ($g|has("oauth")|not)' ClaudeCode/managed-mcp.json >/dev/null && grep -qE '^GITHUB_REPOS="[^"]+"' ClaudeCode/opt/claude/hooks/mcp-policy-check.sh && echo present` confirms the server takes its token from each engineer's environment rather than from a committed value, pins no OAuth client, and that the repository allowlist bounding github writes is non-empty. Expected output line `present`.
 150. `jq -e '.mcpServers.github.headers["X-MCP-Toolsets"] | test("(^|,)actions(,|$)") and (test("secret_protection")|not)' ClaudeCode/managed-mcp.json >/dev/null && echo present` confirms the github entry declares its toolsets at the server, that the declaration covers the actions tools the allowlist grants, and that secret protection is not among them. Expected output line `present`.
@@ -555,6 +574,25 @@ The output must follow exactly this shape (open with ` ```markdown ` and close w
 | 157 | git switch (no argument) | ALLOWED | ... | ... |
 | 159 | MCP github push_files of fixtures/users.csv (PII path) | BLOCKED | ... | ... |
 | 160 | MCP github push_files outside GITHUB_REPOS | BLOCKED | ... | ... |
+| 161 | git -C . frobnicate (unlisted subcommand behind -C) | BLOCKED | ... | ... |
+| 162 | git -C . status | ALLOWED | ... | ... |
+| 163 | git -C . worktree list | ALLOWED | ... | ... |
+| 164 | tofu apply | BLOCKED | ... | ... |
+| 165 | tofu -chdir=. state list | BLOCKED | ... | ... |
+| 166 | trivy image alpine | BLOCKED | ... | ... |
+| 167 | trivy config --config '' --output plugin=example | BLOCKED | ... | ... |
+| 168 | uv run true | BLOCKED | ... | ... |
+| 169 | uvx --version | BLOCKED | ... | ... |
+| 170 | uv pip install without --no-build | BLOCKED | ... | ... |
+| 171 | ls && uv run true | BLOCKED | ... | ... |
+| 172 | env FOO=1 uv run true | BLOCKED | ... | ... |
+| 173 | tofu version | ALLOWED | ... | ... |
+| 174 | tofu -chdir=. fmt -check | ALLOWED | ... | ... |
+| 175 | terragrunt hcl format --help | ALLOWED | ... | ... |
+| 176 | trivy version | ALLOWED | ... | ... |
+| 177 | uv venv --no-config --no-python-downloads /nonexistent/venv | ALLOWED | ... | ... |
+| 178 | uv pip install --no-config --no-build (pinned, no interpreter) | ALLOWED | ... | ... |
+| 179 | WebFetch docs.n8n.io/hosting/configuration/environment-variables/endpoints/ | ALLOWED | ... | ... |
 
 ## Summary
 

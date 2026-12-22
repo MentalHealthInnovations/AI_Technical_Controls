@@ -128,6 +128,16 @@ Applies to everything written for another person to read: documents, tickets, pu
 - Do not switch, reset, stash or clean a checkout another session may be using. Where the working tree holds changes you did not make, stop and report them rather than tidying them away.
 - Stage files by path. Do not use `git add -A` or `git add .`, because either one sweeps other sessions' work into the commit.
 
+## Worktrees
+
+A plain `git fetch` or `git worktree add` fails in the sandbox. Hand `git -C <repo> fetch origin` to the user, then create the worktree in these steps:
+
+1. `git -C <repo> worktree add --no-checkout --no-track -b <branch> <path> origin/main`
+2. `git -C <path> reset -q`, which fills the index without touching the working tree.
+3. `git -C <path> checkout -- . ':!.pre-commit-config.yaml'`, adding `':!<file>'` for any other file the checkout refuses.
+
+Skipped files show as deleted. Leave them unstaged, and hand the user `git -C <path> checkout -- <file>` for each before pre-commit runs. The branch has no upstream, so the user's first push needs `-u origin <branch>`.
+
 ## Git commits
 
 - Use `git commit -m "type(scope): description"` with a plain double-quoted string passed directly on the command line.

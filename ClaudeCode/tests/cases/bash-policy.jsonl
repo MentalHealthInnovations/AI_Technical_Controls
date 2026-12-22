@@ -1,0 +1,79 @@
+# Cases for bash-policy-check.sh. Fields: name, expect (deny|allow), input (the
+# Bash tool_input object).
+#
+# --- tofu -------------------------------------------------------------------
+{"name": "tofu version", "expect": "allow", "input": {"command": "tofu version"}}
+{"name": "tofu -chdir fmt -check", "expect": "allow", "input": {"command": "tofu -chdir=/repo/module fmt -check -diff"}}
+{"name": "tofu -chdir relative fmt", "expect": "allow", "input": {"command": "tofu -chdir=repo/module fmt -recursive -write=false"}}
+{"name": "tofu apply", "expect": "deny", "input": {"command": "tofu apply"}}
+{"name": "tofu -chdir apply", "expect": "deny", "input": {"command": "tofu -chdir=/repo/module apply -auto-approve"}}
+{"name": "tofu -chdir state list", "expect": "deny", "input": {"command": "tofu -chdir=. state list"}}
+{"name": "tofu init", "expect": "deny", "input": {"command": "tofu init -backend=false"}}
+{"name": "tofu plan", "expect": "deny", "input": {"command": "tofu plan"}}
+{"name": "tofu test carrying an allowlisted word", "expect": "deny", "input": {"command": "tofu test -filter=ls"}}
+{"name": "tofu after a chain operator", "expect": "deny", "input": {"command": "ls && tofu apply"}}
+{"name": "tofu fmt then a chained command", "expect": "deny", "input": {"command": "tofu fmt && ls"}}
+{"name": "tofu by path", "expect": "deny", "input": {"command": "/opt/tofu/bin/tofu fmt"}}
+# --- terragrunt hcl format --------------------------------------------------
+{"name": "terragrunt hcl format --check", "expect": "allow", "input": {"command": "terragrunt hcl format --check --diff"}}
+{"name": "terragrunt hcl fmt --check", "expect": "allow", "input": {"command": "terragrunt hcl fmt --check"}}
+{"name": "terragrunt hcl validate", "expect": "deny", "input": {"command": "terragrunt hcl validate"}}
+{"name": "terragrunt render", "expect": "deny", "input": {"command": "terragrunt render"}}
+# --- trivy ------------------------------------------------------------------
+{"name": "trivy config", "expect": "allow", "input": {"command": "trivy config --config '' /repo/module"}}
+{"name": "trivy config --config with double quotes", "expect": "allow", "input": {"command": "trivy config --config \"\" /repo/module"}}
+{"name": "trivy config with options", "expect": "allow", "input": {"command": "trivy config --config '' --severity HIGH,CRITICAL --exit-code 1 /repo/module"}}
+{"name": "trivy config with options after the path", "expect": "allow", "input": {"command": "trivy config --config '' /repo --format json --skip-dirs repo/vendor --skip-dirs .terraform"}}
+{"name": "trivy config of a modules path", "expect": "allow", "input": {"command": "trivy config --config '' /repo/modules/network"}}
+{"name": "trivy version", "expect": "allow", "input": {"command": "trivy version"}}
+{"name": "trivy version --format json", "expect": "allow", "input": {"command": "trivy version --format json"}}
+{"name": "trivy config without --config", "expect": "deny", "input": {"command": "trivy config /repo/module"}}
+{"name": "trivy config --config file", "expect": "deny", "input": {"command": "trivy config --config /scratch/trivy.yaml /repo"}}
+{"name": "trivy config --config twice", "expect": "deny", "input": {"command": "trivy config --config '' --config /scratch/trivy.yaml /repo"}}
+{"name": "trivy config without a path", "expect": "deny", "input": {"command": "trivy config --config '' --exit-code 1"}}
+{"name": "trivy config -o report path", "expect": "deny", "input": {"command": "trivy config --config '' -o /scratch/report.txt /repo"}}
+{"name": "trivy config --config-check", "expect": "deny", "input": {"command": "trivy config --config '' --config-check /scratch/checks /repo"}}
+{"name": "trivy config --config-data", "expect": "deny", "input": {"command": "trivy config --config '' --config-data /scratch/data /repo"}}
+{"name": "trivy config --format template", "expect": "deny", "input": {"command": "trivy config --config '' --format template /repo"}}
+{"name": "trivy config --severity=", "expect": "deny", "input": {"command": "trivy config --config '' --severity=HIGH /repo"}}
+{"name": "trivy image", "expect": "deny", "input": {"command": "trivy image alpine"}}
+{"name": "trivy plugin install", "expect": "deny", "input": {"command": "trivy plugin install example"}}
+{"name": "trivy plugin run carrying an allowlisted word", "expect": "deny", "input": {"command": "trivy plugin run example ls"}}
+{"name": "trivy after a chain operator", "expect": "deny", "input": {"command": "ls && trivy plugin run example"}}
+{"name": "trivy config --output plugin", "expect": "deny", "input": {"command": "trivy config --config '' --output plugin=example /repo"}}
+{"name": "trivy config -o plugin", "expect": "deny", "input": {"command": "trivy config --config '' -o plugin=example /repo"}}
+{"name": "trivy config --module-dir", "expect": "deny", "input": {"command": "trivy config --config '' --module-dir /scratch/modules /repo"}}
+{"name": "trivy config --enable-modules", "expect": "deny", "input": {"command": "trivy config --config '' --enable-modules example /repo"}}
+{"name": "trivy behind env", "expect": "deny", "input": {"command": "env TRIVY_RUN_AS_PLUGIN=example trivy config --config '' /repo"}}
+# --- uv ---------------------------------------------------------------------
+{"name": "uv venv", "expect": "allow", "input": {"command": "uv venv --no-config --no-python-downloads /scratch/venv"}}
+{"name": "uv venv --python version", "expect": "allow", "input": {"command": "uv venv --no-config --no-python-downloads --python 3.14 /scratch/venv"}}
+{"name": "uv pip install pinned packages", "expect": "allow", "input": {"command": "uv pip install --no-config --no-build --python /scratch/venv/bin/python 'streamlit[auth]==1.67.0' joserfc==1.8.0 pytest==9.2.0"}}
+{"name": "path containing uv is not a uv command", "expect": "allow", "input": {"command": "ls /home/user/.local/share/uv/bin"}}
+{"name": "uv run", "expect": "deny", "input": {"command": "uv run true"}}
+{"name": "uvx", "expect": "deny", "input": {"command": "uvx --version"}}
+{"name": "uv tool run", "expect": "deny", "input": {"command": "uv tool run ruff"}}
+{"name": "uv sync", "expect": "deny", "input": {"command": "uv sync --no-build"}}
+{"name": "uv venv without --no-config", "expect": "deny", "input": {"command": "uv venv --no-python-downloads /scratch/venv"}}
+{"name": "uv venv without --no-python-downloads", "expect": "deny", "input": {"command": "uv venv --no-config /scratch/venv"}}
+{"name": "uv venv --python path", "expect": "deny", "input": {"command": "uv venv --no-config --no-python-downloads --python /bin/sh /scratch/venv"}}
+{"name": "uv venv -p attached path", "expect": "deny", "input": {"command": "uv venv --no-config --no-python-downloads -p/bin/sh"}}
+{"name": "uv pip install without --no-config", "expect": "deny", "input": {"command": "uv pip install --no-build --python /scratch/venv/bin/python pytest==9.2.0"}}
+{"name": "uv pip install without --no-build", "expect": "deny", "input": {"command": "uv pip install --no-config --python /scratch/venv/bin/python pytest==9.2.0"}}
+{"name": "uv pip install with --build", "expect": "deny", "input": {"command": "uv pip install --no-config --no-build --python /scratch/venv/bin/python pytest==9.2.0 --build"}}
+{"name": "uv pip install with --index-url", "expect": "deny", "input": {"command": "uv pip install --no-config --no-build --python /scratch/venv/bin/python --index-url https://example.com/simple pytest==9.2.0"}}
+{"name": "uv pip install from a requirements file", "expect": "deny", "input": {"command": "uv pip install --no-config --no-build --python /scratch/venv/bin/python -r /repo/requirements.txt"}}
+{"name": "uv pip install editable", "expect": "deny", "input": {"command": "uv pip install --no-config --no-build --python /scratch/venv/bin/python -e /repo"}}
+{"name": "uv pip install unpinned", "expect": "deny", "input": {"command": "uv pip install --no-config --no-build --python /scratch/venv/bin/python pytest"}}
+{"name": "uv pip install from a URL", "expect": "deny", "input": {"command": "uv pip install --no-config --no-build --python /scratch/venv/bin/python git+https://example.com/pkg==1"}}
+{"name": "uv pip install --python other executable", "expect": "deny", "input": {"command": "uv pip install --no-config --no-build --python /scratch/evil pytest==9.2.0"}}
+{"name": "uv pip install quoted injection", "expect": "deny", "input": {"command": "uv pip install --no-config --no-build --python /scratch/venv/bin/python 'x==1; uv run y'"}}
+{"name": "uv venv quoted path", "expect": "deny", "input": {"command": "uv venv --no-config --no-python-downloads '/scratch/venv'"}}
+{"name": "uv venv variable path", "expect": "deny", "input": {"command": "uv venv --no-config --no-python-downloads $TMPDIR/venv"}}
+{"name": "uv global option first", "expect": "deny", "input": {"command": "uv --directory /scratch venv --no-config --no-python-downloads /scratch/venv"}}
+{"name": "uv then a chained command", "expect": "deny", "input": {"command": "uv venv --no-config --no-python-downloads /scratch/venv && ls"}}
+{"name": "uv after a chain operator", "expect": "deny", "input": {"command": "ls && uv run true"}}
+{"name": "uv after a newline", "expect": "deny", "input": {"command": "uv venv --no-config --no-python-downloads /scratch/venv\nuv run true"}}
+{"name": "uv behind env", "expect": "deny", "input": {"command": "env FOO=1 uv run true"}}
+{"name": "uv in a subshell", "expect": "deny", "input": {"command": "(uv run true)"}}
+{"name": "uv in capitals", "expect": "deny", "input": {"command": "UV run true"}}
