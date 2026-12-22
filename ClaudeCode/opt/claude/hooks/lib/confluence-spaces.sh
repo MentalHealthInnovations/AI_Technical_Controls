@@ -66,3 +66,58 @@ confluence_space_id_allowed() {
   done
   return 1
 }
+
+# --- Content a session has read ---------------------------------------------------
+# The tools that write to existing content name a content id and not a space, and a
+# hook cannot ask Atlassian which space an id is in. The one place a hook sees an id
+# beside its space is the response to a read. So confluence-space-check.sh records each
+# read here, and mcp-policy-check.sh allows a write only to content the same session has
+# read and found in a listed space.
+#
+# The record is a JSON Lines file. Each line carries session_id, content_id, type and
+# space_id. The last line for a session and content id is the one that counts, so a
+# later read that finds the content in another space withdraws the earlier one.
+#
+# The file sits beside the audit logs. A session that could write to it could grant
+# itself any content id, so managed-settings.json denies the Edit and Write tools on
+# that directory. Bash is kept out of it by the sandbox's write list.
+confluence_seen_file() {
+  printf '%s' "$HOME/.claude/debug/confluence-seen.jsonl"
+}
+
+# confluence_seen_record <session_id> <content_id> <type> <space_id>. Appends one line.
+# False, with nothing written, unless every field has the shape expected of it. The
+# space is not checked against CONFLUENCE_SPACES here, because a read that lands in an
+# unlisted space must be recorded too, to withdraw an earlier record.
+confluence_seen_record() {
+  local sid="$1" id="$2" type="$3" space="$4" f
+  [[ -n "$sid" ]] || return 1
+  [[ "$id" =~ ^[0-9]+$ && "$space" =~ ^[0-9]+$ && "$type" =~ ^[a-z_]+$ ]] || return 1
+  f="$(confluence_seen_file)"
+  mkdir -p "$(dirname "$f")" 2>/dev/null || return 1
+  jq -cn --arg s "$sid" --arg i "$id" --arg t "$type" --arg p "$space" \
+    '{session_id: $s, content_id: $i, type: $t, space_id: $p}' >> "$f" 2>/dev/null
+}
+
+# confluence_seen_ok <session_id> <content_id> <type>... True iff the last record for
+# this session and content id puts it in a space that is on CONFLUENCE_SPACES now, with
+# one of the given types. A missing file, an empty session id, an id that is not all
+# digits and a line that is not JSON all end in false.
+confluence_seen_ok() {
+  local sid="$1" id="$2" f last type space t
+  shift 2
+  [[ -n "$sid" && "$id" =~ ^[0-9]+$ ]] || return 1
+  f="$(confluence_seen_file)"
+  [[ -r "$f" ]] || return 1
+  last="$(jq -rR --arg s "$sid" --arg i "$id" '
+    fromjson? | select(type == "object" and .session_id == $s and .content_id == $i)
+    | "\(.type) \(.space_id)"' "$f" 2>/dev/null | tail -n 1)"
+  [[ -n "$last" ]] || return 1
+  type="${last%% *}"
+  space="${last#* }"
+  confluence_space_id_allowed "$space" || return 1
+  for t in "$@"; do
+    [[ "$t" == "$type" ]] && return 0
+  done
+  return 1
+}

@@ -51,19 +51,27 @@ is_allowed() {
       # confluence_scope_ok below can bind each call to CONFLUENCE_SPACES before it is
       # made. getConfluenceContent does not. It names only a content id, so the space is
       # checked after the read, by the PostToolUse hook confluence-space-check.sh, which
-      # replaces the result unless the page is in a listed space. Confluence access is
-      # still partial. In a listed space Claude Code can look up the space, search it,
-      # list its content, read a page, and create pages, live docs, blog posts and
-      # folders at the space root. It cannot edit an existing page. Omitted on purpose:
-      #   updateConfluenceContent and the version, comment, descendant and ancestor
-      #     tools, which take only a content id. A check after the call is too late for
-      #     a write, so more work is required before page edits can be allowed. The hook
-      #     needs a way to tie a content id to a listed space before the edit is made,
-      #     and the edits should then go through the Confluence version model.
+      # replaces the result unless the page is in a listed space. That hook also records
+      # each read, and the record is what binds the three tools that act on existing
+      # content. updateConfluenceContent, createConfluenceComment and
+      # listConfluenceComments name a content id too, and a check after the call is too
+      # late for a write. So confluence_scope_ok allows each of them only for a page or
+      # blog post that this session has already read and found in a listed space.
+      #
+      # Confluence access is still partial. In a listed space Claude Code can look up
+      # the space, search it, list its content, read a page, create pages, live docs,
+      # blog posts and folders at the space root, edit a page or blog post it has read,
+      # and add and list comments on one. Omitted on purpose:
+      #   The reply, comment edit and comment resolution tools and getConfluenceComment,
+      #     which name a comment id. Nothing yet ties a comment id to a listed space.
+      #   The version, descendant and ancestor tools, which nothing has needed yet.
+      #     restoreConfluenceContentVersion would also write without a version message.
       #   archiveConfluenceContent, unarchiveConfluenceContent and any delete tool,
       #     because archiving and deleting stay with a person in the Confluence space.
       #   moveConfluenceContent and copyConfluenceContent, because either can carry
       #     content across a space boundary.
+      #   The permission and restriction tools, because who may see or edit content is
+      #     decided by a person.
       allowed="getAccessibleAtlassianResources atlassianUserInfo getJiraIssue \
                listJiraIssueRemoteIssueLinks getJiraIssueTypeMetaWithFields \
                listJiraProjectIssueTypesMetadata listJiraIssueLinkTypes \
@@ -72,7 +80,8 @@ is_allowed() {
                createJiraIssue editJiraIssue transitionJiraIssue \
                addOrEditJiraIssueComment addOrEditJiraIssueWorklog createJiraIssueLink \
                getConfluenceSpace searchConfluence listConfluenceContent \
-               createConfluenceContent getConfluenceContent"
+               createConfluenceContent getConfluenceContent \
+               updateConfluenceContent createConfluenceComment listConfluenceComments"
       ;;
     github)
       # Reads, plus the issue and pull request writes, which repo_scope_ok binds to
@@ -243,10 +252,65 @@ cql_scope_ok() {
 # confluence_scope_ok <server> <tool> <payload>. True unless a Confluence call names a
 # space outside CONFLUENCE_SPACES. Each branch denies when its argument is absent, so a
 # call that carries the space under another name is denied instead of passed unscoped.
+#
+# On a false return, scope_deny_short and scope_deny_user hold the audit label and the
+# reason given to the session. The branches for existing content set their own, so that
+# the session is told what to do next, such as reading the page first.
+#
+# Pages and blog posts are the content that may be edited or commented on, named in each
+# call to confluence_seen_ok below. Both keep a version history. Live docs are left out
+# until the way they record a version has been checked, and whiteboards, databases and
+# folders have no version history to rely on.
 confluence_scope_ok() {
-  local server="$1" tool="$2" pl="$3" v
+  local server="$1" tool="$2" pl="$3" v sid
+  scope_deny_short="space_not_in_allowlist"
+  scope_deny_user="Confluence space not in the policy allowlist for this server"
   [[ "$server" == atlassian ]] || return 0
   case "$tool" in
+    updateConfluenceContent)
+      # The arguments are an allowlist. Left out on purpose: contentUrl and access_link,
+      # which are other ways to name content. ownerId, which hands the page to another
+      # person. draft, so that every edit is published as a version. headerImage, which
+      # the tool describes as not changing the body version, and contentWidth.
+      scope_deny_short="edit_argument_not_allowed"
+      scope_deny_user="This Confluence update carries an argument the policy does not allow. Allowed: contentId, snapshotToken, title, body, edits, minorEdit, dryRun and versionMessage"
+      printf '%s' "$pl" | jq -e '.tool_input | type == "object" and ((keys - ["cloudId", "contentId", "snapshotToken", "title", "body", "edits", "minorEdit", "dryRun", "versionMessage"]) | length == 0)' >/dev/null || return 1
+      # The content must be a page or blog post this session has read in a listed space.
+      scope_deny_short="content_not_read"
+      scope_deny_user="Read this page with getConfluenceContent first, by its numeric contentId. An update is allowed only for a page or blog post this session has read in a listed space"
+      sid="$(printf '%s' "$pl" | jq -r '.session_id // empty')"
+      v="$(printf '%s' "$pl" | jq -r '.tool_input.contentId | if type == "string" then . else empty end')"
+      confluence_seen_ok "$sid" "$v" page blogpost || return 1
+      # Every edit carries a change comment for the page history: one line, with
+      # something in it, of at most 200 characters.
+      scope_deny_short="version_message_missing"
+      scope_deny_user="Add a versionMessage to this update: one short line, 200 characters at most, saying what changed. It is recorded in the page history"
+      printf '%s' "$pl" | jq -e '.tool_input.versionMessage | type == "string" and test("^[^\\r\\n]{1,200}$") and test("\\S")' >/dev/null
+      ;;
+    createConfluenceComment)
+      # A new top-level comment only. parentCommentId (a reply) names a comment id,
+      # which nothing ties to a space, and access_link is another route to content.
+      scope_deny_short="comment_argument_not_allowed"
+      scope_deny_user="This Confluence comment carries an argument the policy does not allow. Allowed: contentId, commentType, inlineSelection and body. Replies are not allowed yet"
+      printf '%s' "$pl" | jq -e '.tool_input | type == "object" and ((keys - ["cloudId", "contentId", "commentType", "inlineSelection", "body"]) | length == 0)' >/dev/null || return 1
+      scope_deny_short="content_not_read"
+      scope_deny_user="Read this page with getConfluenceContent first, by its numeric contentId. A comment is allowed only on a page or blog post this session has read in a listed space"
+      sid="$(printf '%s' "$pl" | jq -r '.session_id // empty')"
+      v="$(printf '%s' "$pl" | jq -r '.tool_input.contentId | if type == "string" then . else empty end')"
+      confluence_seen_ok "$sid" "$v" page blogpost
+      ;;
+    listConfluenceComments)
+      # A read, but one that can be bound beforehand, because the page it names has
+      # already been read and placed in a space.
+      scope_deny_short="comment_argument_not_allowed"
+      scope_deny_user="An access link is not allowed when listing Confluence comments"
+      printf '%s' "$pl" | jq -e '.tool_input | type == "object" and (has("access_link") | not)' >/dev/null || return 1
+      scope_deny_short="content_not_read"
+      scope_deny_user="Read this page with getConfluenceContent first, by its numeric contentId. Comments can be listed only for a page or blog post this session has read in a listed space"
+      sid="$(printf '%s' "$pl" | jq -r '.session_id // empty')"
+      v="$(printf '%s' "$pl" | jq -r '.tool_input["content-id"] | if type == "string" then . else empty end')"
+      confluence_seen_ok "$sid" "$v" page blogpost
+      ;;
     getConfluenceSpace)
       v="$(printf '%s' "$pl" | jq -r '.tool_input.spaceIdOrKey // empty | tostring')"
       confluence_key_allowed "$v" || confluence_space_id_allowed "$v"
@@ -447,9 +511,10 @@ if is_allowed "$server" "$tool"; then
   if ! project_scope_ok "$server" "$tool" "$payload"; then
     emit_deny "project_not_in_allowlist" "Jira project not in the policy allowlist for this server"
   fi
-  # And space-bearing Confluence calls to CONFLUENCE_SPACES.
+  # And Confluence calls to CONFLUENCE_SPACES, by the space they name or, for a call on
+  # existing content, by the record of what this session has read.
   if ! confluence_scope_ok "$server" "$tool" "$payload"; then
-    emit_deny "space_not_in_allowlist" "Confluence space not in the policy allowlist for this server"
+    emit_deny "$scope_deny_short" "$scope_deny_user"
   fi
   # A pull request approval stays with a person. Checked before the repository
   # scope so the deny reason names this layer even for an out-of-scope repository.

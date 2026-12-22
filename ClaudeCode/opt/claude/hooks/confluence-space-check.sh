@@ -5,8 +5,9 @@
 # Why this runs after the call. getConfluenceContent names a content id and nothing
 # else, so mcp-policy-check.sh cannot tell beforehand which space the content is in. The
 # response can. A read changes nothing in Confluence, so checking afterwards and
-# withholding the result is enough for a read. It is not enough for a write, which is why
-# updateConfluenceContent is not handled here.
+# withholding the result is enough for a read. It is not enough for a write. A write to
+# existing content is checked before the call by mcp-policy-check.sh, against the record
+# of reads that this hook keeps.
 #
 # How the result is withheld. The hook answers with updatedToolOutput, which the Claude
 # Code hooks reference describes as "Replaces the tool's output with the provided value
@@ -82,8 +83,11 @@ withhold() {
 # that a later item holding a page body cannot supply the space id. From each document
 # the space id is taken from these paths and no others:
 #   .data.spaceId   .spaceId   .space.id   .metadata.spaceId   .metadata.space.id
-# .data.spaceId is where a live getConfluenceContent response carries it. "keys" is the list of field names to two levels, for the reason given when no space id
-# is found. It holds names only.
+# .data.spaceId is where a live getConfluenceContent response carries it. "keys" is the
+# list of field names to two levels, for the reason given when no space id is found. It
+# holds names only. "content" is the id and type of what was read, taken from .data.id
+# and .data.type, where a live response carries them. It feeds the record of content this
+# session has read, described further down.
 verdict="$(printf '%s' "$payload" | jq -c '
   def parsed: if type == "string" then (try fromjson catch null) else null end;
   def first_text:
@@ -103,6 +107,9 @@ verdict="$(printf '%s' "$payload" | jq -c '
       ids: [ $docs[]
              | (.data? | .spaceId?), (.spaceId?), (.space? | .id?), (.metadata? | .spaceId?), (.metadata? | .space? | .id?)
              | select(. != null) | tostring ],
+      content: [ $docs[] | .data? | select(type == "object")
+                 | { id: (.id | if type == "string" or type == "number" then tostring else "" end),
+                     type: (.type | if type == "string" then . else "" end) } ],
       keys: ( [ $docs[] | paths | select(length <= 2) | map(tostring) | join(".") ]
               | unique
               | map(select(test("^[A-Za-z_][A-Za-z0-9_.]{0,60}$")))
@@ -119,6 +126,18 @@ keys="$(printf '%s' "$verdict" | jq -r '.keys' 2>/dev/null)"
 if [[ -z "$ids" ]]; then
   withhold "no_space_id" "Confluence content withheld by confluence-space-check.sh. The response did not carry a space id where this hook looks for one, so its space could not be checked. Report this to the maintainers of AI_Technical_Controls with the field names of the response, which are (names only, no values): ${keys:-none found}"
 fi
+
+# Record what was read, for mcp-policy-check.sh, which allows a write only to content
+# this session has read and found in a listed space (see lib/confluence-spaces.sh). A
+# record is written only when the response names one content id and one space id, and it
+# is written whether or not the space is listed, so that content which has moved out of a
+# listed space loses its earlier record. A read that cannot be recorded is still
+# returned. The write that would have relied on it is then denied.
+session_id="$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null)"
+seen_id="$(printf '%s' "$verdict" | jq -r '.content | unique | if length == 1 then .[0].id else empty end' 2>/dev/null)"
+seen_type="$(printf '%s' "$verdict" | jq -r '.content | unique | if length == 1 then .[0].type else empty end' 2>/dev/null)"
+seen_space="$(printf '%s' "$verdict" | jq -r '.ids | unique | if length == 1 then .[0] else empty end' 2>/dev/null)"
+confluence_seen_record "$session_id" "$seen_id" "$seen_type" "$seen_space" || true
 
 while IFS= read -r id; do
   if ! confluence_space_id_allowed "$id"; then

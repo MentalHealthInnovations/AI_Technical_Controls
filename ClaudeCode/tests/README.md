@@ -40,6 +40,8 @@ Optional: `tool_name`, for hooks that branch on it. The MCP cases need it, becau
 
 `cases/confluence-space-check.jsonl` drives [confluence-space-check.sh](../opt/claude/hooks/confluence-space-check.sh) with PostToolUse payloads, carried in the `response` field. It expects `block` when the hook replaces the result of a page read and `unset` when it leaves the result alone. The cases named "live shape" carry the field names of a real page response, with synthetic values. The outer wrapper around that JSON, as a PostToolUse hook receives it, has not been seen, so the cases cover a string, a list of text items and an object. The other response shapes are made up, to pin the hook's rules. The runner checks the hook's `decision` field only, not the replacement it sends.
 
+Both Confluence hooks share a record of the content a session has read, which the policy hook consults before it allows an edit or a comment. A case can carry a `session_id`, a `seen` list of lines to seed that record with, and an `expect_seen` value that the record must hold for the session afterwards. Such a case runs with `HOME` set to a directory of its own, so it starts from the lines it seeds and leaves the real record alone. Cases without those fields run against the real `HOME`, as before.
+
 ## Bash policy tests
 
 `cases/bash-policy.jsonl` covers tofu, terragrunt's `hcl format`, trivy and uv in [bash-policy-check.sh](../opt/claude/hooks/bash-policy-check.sh), with the chained, wrapped and flag-carrying forms the hook denies. `/test-guardrails` checks the rest of the hook's policy live.
