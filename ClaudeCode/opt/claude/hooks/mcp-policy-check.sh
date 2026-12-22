@@ -58,6 +58,10 @@ is_allowed() {
       # late for a write. So confluence_scope_ok allows each of them only for a page or
       # blog post that this session has already read and found in a listed space.
       #
+      # getContentFormatGuide is listed because a read in html format tells the session
+      # to call it before an update. Its arguments are the name of an operation and a
+      # path within the guide. It names no space and no content, so nothing binds it.
+      #
       # Confluence access is still partial. In a listed space Claude Code can look up
       # the space, search it, list its content, read a page and list the comments on
       # one. Where the space has the grant for it in CONFLUENCE_SPACE_GRANTS, Claude
@@ -83,7 +87,8 @@ is_allowed() {
                addOrEditJiraIssueComment addOrEditJiraIssueWorklog createJiraIssueLink \
                getConfluenceSpace searchConfluence listConfluenceContent \
                createConfluenceContent getConfluenceContent \
-               updateConfluenceContent createConfluenceComment listConfluenceComments"
+               updateConfluenceContent createConfluenceComment listConfluenceComments \
+               getContentFormatGuide"
       ;;
     github)
       # Reads, plus the issue and pull request writes, which repo_scope_ok binds to

@@ -177,6 +177,7 @@
 {"name":"confluence version list by content id denied","expect":"deny","tool_name":"mcp__atlassian__listConfluenceContentVersions","input":{"contentId":"111"}}
 {"name":"confluence page update by content id denied","expect":"deny","tool_name":"mcp__atlassian__updateConfluenceContent","input":{"contentId":"111"}}
 {"name":"confluence version restore by content id denied","expect":"deny","tool_name":"mcp__atlassian__restoreConfluenceContentVersion","input":{"contentId":"111","versionNumber":1}}
+{"name":"atlassian content format guide allowed","expect":"allow","tool_name":"mcp__atlassian__getContentFormatGuide","input":{"toolName":"updateConfluencePage"}}
 # --- a listed space is read only unless it has a grant --------------------------
 # "grants" stands in for CONFLUENCE_SPACE_GRANTS, so that a listed space can be tested
 # with no grant, or with some of them.
