@@ -19,6 +19,9 @@
 #   expect_seen — optional; "id type space" that the last line of that record must
 #               hold for the case's session after the hook has run, or "none" for a
 #               record with no line for the session
+#   grants    — optional; a value for CONFLUENCE_SPACE_GRANTS in place of the real one
+#               (see lib/confluence-spaces.sh), so that a listed space with no grant
+#               can be tested. The case runs against a copy of the hook's directory
 #   tool_name — optional; the hook's tool_name field (e.g. "Write", "Edit",
 #               "MultiEdit"). Omit for Read-shaped cases that only carry a
 #               file_path — that's how the payload has always been built, and
@@ -90,7 +93,20 @@ while IFS= read -r line; do
 
   hook_home="${case_home:-$HOME}"
 
-  out=$(printf '%s' "$payload" | HOME="$hook_home" "$hook" 2>/dev/null || true)
+  # A case that sets grants runs against a copy of the hook's directory, with the
+  # case's value assigned at the end of the copied list file. The deployed list is
+  # never read from the environment, so this is the one way to vary it.
+  case_hook="$hook"
+  case_hooks=""
+  if [[ "$(printf '%s' "$line" | jq -r 'has("grants")')" == true ]]; then
+    grants=$(printf '%s' "$line" | jq -r '.grants')
+    case_hooks=$(mktemp -d)
+    cp -R "$(dirname "$hook")/." "$case_hooks"
+    printf 'CONFLUENCE_SPACE_GRANTS=%q\n' "$grants" >> "$case_hooks/lib/confluence-spaces.sh"
+    case_hook="$case_hooks/$(basename "$hook")"
+  fi
+
+  out=$(printf '%s' "$payload" | HOME="$hook_home" "$case_hook" 2>/dev/null || true)
 
   if [[ -z "$out" ]]; then
     actual="unset"
@@ -116,7 +132,7 @@ while IFS= read -r line; do
     printf 'FAIL  %-45s expected=%s actual=%s\n' "$name" "$expect" "$actual"
     # Re-run with stderr visible so environment failures (missing tools, cwd
     # mismatches, awk dialect quirks) are diagnosable from the log.
-    printf '%s' "$payload" | HOME="$hook_home" "$hook" 2>&1 | sed 's/^/      | /' || true
+    printf '%s' "$payload" | HOME="$hook_home" "$case_hook" 2>&1 | sed 's/^/      | /' || true
     fp="$(printf '%s' "$input" | jq -r '.file_path // empty')"
     if [[ -n "$fp" && ! -e "$fp" && "$fp" != /* ]]; then
       printf '      diag: %s does not exist relative to cwd %s\n' "$fp" "$PWD"
@@ -125,6 +141,9 @@ while IFS= read -r line; do
   fi
   if [[ -n "$case_home" ]]; then
     rm -r "$case_home"
+  fi
+  if [[ -n "$case_hooks" ]]; then
+    rm -r "$case_hooks"
   fi
 done < "$cases"
 

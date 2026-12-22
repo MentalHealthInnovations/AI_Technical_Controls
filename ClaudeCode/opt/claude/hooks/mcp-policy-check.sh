@@ -59,9 +59,11 @@ is_allowed() {
       # blog post that this session has already read and found in a listed space.
       #
       # Confluence access is still partial. In a listed space Claude Code can look up
-      # the space, search it, list its content, read a page, create pages, live docs,
-      # blog posts and folders at the space root, edit a page or blog post it has read,
-      # and add and list comments on one. Omitted on purpose:
+      # the space, search it, list its content, read a page and list the comments on
+      # one. Where the space has the grant for it in CONFLUENCE_SPACE_GRANTS, Claude
+      # Code can also create pages, live docs, blog posts and folders at the space
+      # root, edit a page or blog post it has read, and add a comment to one. Omitted
+      # on purpose:
       #   The reply, comment edit and comment resolution tools and getConfluenceComment,
       #     which name a comment id. Nothing yet ties a comment id to a listed space.
       #   The version, descendant and ancestor tools, which nothing has needed yet.
@@ -257,12 +259,16 @@ cql_scope_ok() {
 # reason given to the session. The branches for existing content set their own, so that
 # the session is told what to do next, such as reading the page first.
 #
+# A listed space is read only by default. Creating, editing and commenting each need the
+# matching grant for the space in CONFLUENCE_SPACE_GRANTS, in lib/confluence-spaces.sh,
+# and a call without it is denied with space_grant_missing.
+#
 # Pages and blog posts are the content that may be edited or commented on, named in each
-# call to confluence_seen_ok below. Both keep a version history. Live docs are left out
-# until the way they record a version has been checked, and whiteboards, databases and
-# folders have no version history to rely on.
+# call to confluence_seen_space and confluence_seen_ok below. Both keep a version
+# history. Live docs are left out until the way they record a version has been checked,
+# and whiteboards, databases and folders have no version history to rely on.
 confluence_scope_ok() {
-  local server="$1" tool="$2" pl="$3" v sid
+  local server="$1" tool="$2" pl="$3" v sid space
   scope_deny_short="space_not_in_allowlist"
   scope_deny_user="Confluence space not in the policy allowlist for this server"
   [[ "$server" == atlassian ]] || return 0
@@ -280,7 +286,11 @@ confluence_scope_ok() {
       scope_deny_user="Read this page with getConfluenceContent first, by its numeric contentId. An update is allowed only for a page or blog post this session has read in a listed space"
       sid="$(printf '%s' "$pl" | jq -r '.session_id // empty')"
       v="$(printf '%s' "$pl" | jq -r '.tool_input.contentId | if type == "string" then . else empty end')"
-      confluence_seen_ok "$sid" "$v" page blogpost || return 1
+      v="$(confluence_seen_space "$sid" "$v" page blogpost)" || return 1
+      # And that space must have editing turned on.
+      scope_deny_short="space_grant_missing"
+      scope_deny_user="This Confluence space is read only under the policy. Editing is not turned on for it"
+      confluence_space_grants "$v" edit || return 1
       # Every edit carries a change comment for the page history: one line, with
       # something in it, of at most 200 characters.
       scope_deny_short="version_message_missing"
@@ -297,11 +307,15 @@ confluence_scope_ok() {
       scope_deny_user="Read this page with getConfluenceContent first, by its numeric contentId. A comment is allowed only on a page or blog post this session has read in a listed space"
       sid="$(printf '%s' "$pl" | jq -r '.session_id // empty')"
       v="$(printf '%s' "$pl" | jq -r '.tool_input.contentId | if type == "string" then . else empty end')"
-      confluence_seen_ok "$sid" "$v" page blogpost
+      v="$(confluence_seen_space "$sid" "$v" page blogpost)" || return 1
+      # And that space must have commenting turned on.
+      scope_deny_short="space_grant_missing"
+      scope_deny_user="This Confluence space is read only under the policy. Commenting is not turned on for it"
+      confluence_space_grants "$v" comment
       ;;
     listConfluenceComments)
       # A read, but one that can be bound beforehand, because the page it names has
-      # already been read and placed in a space.
+      # already been read and placed in a space. It needs no grant beyond a listed space.
       scope_deny_short="comment_argument_not_allowed"
       scope_deny_user="An access link is not allowed when listing Confluence comments"
       printf '%s' "$pl" | jq -e '.tool_input | type == "object" and (has("access_link") | not)' >/dev/null || return 1
@@ -331,12 +345,16 @@ confluence_scope_ok() {
       # page (parentContentId or parentContentUrl) is denied, because a content id does
       # not say which space it is in.
       printf '%s' "$pl" | jq -e '.tool_input.parent | type == "object" and keys == ["spaceId"]' >/dev/null || return 1
-      v="$(printf '%s' "$pl" | jq -r '.tool_input.parent.spaceId // empty | tostring')"
-      confluence_space_id_allowed "$v" || return 1
+      space="$(printf '%s' "$pl" | jq -r '.tool_input.parent.spaceId // empty | tostring')"
+      confluence_space_id_allowed "$space" || return 1
       # Only the types that keep a version history, plus folders. The Confluence version
       # tools cover pages, live docs and blog posts, not whiteboards or databases.
       v="$(printf '%s' "$pl" | jq -r '.tool_input.contentType // empty')"
-      [[ "$v" == page || "$v" == live_doc || "$v" == blogpost || "$v" == folder ]]
+      [[ "$v" == page || "$v" == live_doc || "$v" == blogpost || "$v" == folder ]] || return 1
+      # And the space must have creating turned on.
+      scope_deny_short="space_grant_missing"
+      scope_deny_user="This Confluence space is read only under the policy. Creating content is not turned on for it"
+      confluence_space_grants "$space" create
       ;;
     getConfluenceContent)
       # The arguments name a content id, not a space, so nothing here can bind the call

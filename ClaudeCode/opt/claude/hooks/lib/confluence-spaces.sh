@@ -8,7 +8,9 @@
 __CONFLUENCE_SPACES_LOADED=1
 
 # --- Confluence space allowlist ----------------------------------------------
-# Confluence tools are bound to these spaces, and every other space is denied. This list
+# Confluence tools are bound to these spaces, and every other space is denied. Being on
+# this list gives read access only. Creating, editing and commenting are turned on space
+# by space in CONFLUENCE_SPACE_GRANTS below. This list
 # is separate from ATLASSIAN_PROJECTS because Jira project keys and Confluence space
 # keys are different namespaces, so one shared list would grant a Jira project and a
 # Confluence space that happen to share a key. An empty list denies every space-scoped
@@ -67,6 +69,41 @@ confluence_space_id_allowed() {
   return 1
 }
 
+# --- What may be done in each space -----------------------------------------------
+# A space on CONFLUENCE_SPACES is read only unless it also has an entry here. Reading
+# covers looking the space up, searching it, listing its content, reading a page and
+# listing the comments on a page. Each entry below is ID:GRANT,GRANT with no spaces,
+# keyed by the numeric space id so that a space with a key and an alias needs one entry.
+# The grants are:
+#   create    create content at the space root (createConfluenceContent)
+#   edit      update a page or blog post (updateConfluenceContent)
+#   comment   add a comment to a page or blog post (createConfluenceComment)
+#
+# To turn a grant on for a space, add it to that space's entry, or add an entry for the
+# space. A new space added to CONFLUENCE_SPACES alone gets none of them. An entry for a
+# space that is not on CONFLUENCE_SPACES grants nothing.
+#
+#   Entry                            Space name
+#   5447614474:create,edit,comment   Product Management & QMS
+#   5415796780:create,edit,comment   Counselling
+CONFLUENCE_SPACE_GRANTS="5447614474:create,edit,comment 5415796780:create,edit,comment"
+
+# confluence_space_grants <id> <grant>. True iff <id> is the id of a space on
+# CONFLUENCE_SPACES and its entry in CONFLUENCE_SPACE_GRANTS names <grant>.
+confluence_space_grants() {
+  local entry g
+  confluence_space_id_allowed "$1" || return 1
+  [[ "$2" =~ ^[a-z]+$ ]] || return 1
+  for entry in $CONFLUENCE_SPACE_GRANTS; do
+    [[ "$entry" == *:* && "${entry%%:*}" == "$1" ]] || continue
+    entry="${entry#*:}"
+    for g in ${entry//,/ }; do
+      [[ "$g" == "$2" ]] && return 0
+    done
+  done
+  return 1
+}
+
 # --- Content a session has read ---------------------------------------------------
 # The tools that write to existing content name a content id and not a space, and a
 # hook cannot ask Atlassian which space an id is in. The one place a hook sees an id
@@ -99,11 +136,12 @@ confluence_seen_record() {
     '{session_id: $s, content_id: $i, type: $t, space_id: $p}' >> "$f" 2>/dev/null
 }
 
-# confluence_seen_ok <session_id> <content_id> <type>... True iff the last record for
+# confluence_seen_space <session_id> <content_id> <type>... True iff the last record for
 # this session and content id puts it in a space that is on CONFLUENCE_SPACES now, with
-# one of the given types. A missing file, an empty session id, an id that is not all
-# digits and a line that is not JSON all end in false.
-confluence_seen_ok() {
+# one of the given types. When true, the id of that space is printed, for the caller to
+# check against CONFLUENCE_SPACE_GRANTS. A missing file, an empty session id, an id that
+# is not all digits and a line that is not JSON all end in false, with nothing printed.
+confluence_seen_space() {
   local sid="$1" id="$2" f last type space t
   shift 2
   [[ -n "$sid" && "$id" =~ ^[0-9]+$ ]] || return 1
@@ -117,7 +155,16 @@ confluence_seen_ok() {
   space="${last#* }"
   confluence_space_id_allowed "$space" || return 1
   for t in "$@"; do
-    [[ "$t" == "$type" ]] && return 0
+    if [[ "$t" == "$type" ]]; then
+      printf '%s' "$space"
+      return 0
+    fi
   done
   return 1
+}
+
+# confluence_seen_ok <session_id> <content_id> <type>... The same test with nothing
+# printed, for a call that needs only read access to the space.
+confluence_seen_ok() {
+  confluence_seen_space "$@" >/dev/null
 }

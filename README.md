@@ -337,11 +337,21 @@ Each entry is `KEY:ID`, the space key and the numeric space id, because the tool
 | `getConfluenceSpace` | `spaceIdOrKey` | The key or the id of a listed space |
 | `searchConfluence` | the `space` clause of the Confluence Query Language (CQL) query | AND-only (no `OR`, no `NOT`), with a `space = KEY` or `space in (KEY, ...)` clause naming only listed keys. Single quotes, backslashes and the `cqlcontext` argument are denied |
 | `listConfluenceContent` | `spaceId` | The id of a listed space |
-| `createConfluenceContent` | `parent.spaceId` | The id of a listed space and no parent page, so content is created at the space root. The type must be `page`, `live_doc`, `blogpost` or `folder` |
+| `createConfluenceContent` | `parent.spaceId` | The id of a listed space that has the `create` grant, and no parent page, so content is created at the space root. The type must be `page`, `live_doc`, `blogpost` or `folder` |
 | `getConfluenceContent` | nothing in the arguments. The response is checked | Before the call: no `access_link`, and a `content_format` of `html` or `markdown`. After the call: `confluence-space-check.sh` replaces the result unless the response carries the id of a listed space |
-| `updateConfluenceContent`, `createConfluenceComment`, `listConfluenceComments` | nothing in the arguments. The record of what the session has read is checked | The content id must belong to a page or blog post that this session has read and found in a listed space. See [Editing and commenting on a page](#editing-and-commenting-on-a-page) |
+| `updateConfluenceContent`, `createConfluenceComment`, `listConfluenceComments` | nothing in the arguments. The record of what the session has read is checked | The content id must belong to a page or blog post that this session has read and found in a listed space. An update also needs the space's `edit` grant and a new comment its `comment` grant. See [Editing and commenting on a page](#editing-and-commenting-on-a-page) |
 
-**Adding a space.** Open `https://mentalhealthinnovations.atlassian.net/wiki/rest/api/space/KEY` in a browser while signed in to Confluence, with the space key in place of `KEY`. The response is JSON. Take the top-level `id` and check that `key` and `name` are the space you meant. Then add `KEY:ID` to `CONFLUENCE_SPACES`, add the space to the table in the comment above the list, and redeploy the hooks. The hook holds the id on the assumption that Confluence keeps it fixed for the life of the space, which has not been checked against Atlassian's documentation. A changed id fails closed, because the calls that name it are then denied.
+**A listed space is read only by default.** Being on `CONFLUENCE_SPACES` lets Claude Code look the space up, search it, list its content, read a page and list the comments on a page. Anything that writes is turned on space by space in `CONFLUENCE_SPACE_GRANTS`, in the same file, which is where the current grants live. Each entry is `ID:GRANT,GRANT`, keyed by the numeric space id, and the grants are:
+
+| Grant | What it turns on |
+|---|---|
+| `create` | `createConfluenceContent` at the space root |
+| `edit` | `updateConfluenceContent` on a page or blog post the session has read |
+| `comment` | `createConfluenceComment` on a page or blog post the session has read |
+
+A write to a listed space without the matching grant is denied with `space_grant_missing`, and the reason says the space is read only. An entry for a space that is not on `CONFLUENCE_SPACES` grants nothing. To turn a grant on, add it to the space's entry through the usual PR process and redeploy the hooks.
+
+**Adding a space.** Open `https://mentalhealthinnovations.atlassian.net/wiki/rest/api/space/KEY` in a browser while signed in to Confluence, with the space key in place of `KEY`. The response is JSON. Take the top-level `id` and check that `key` and `name` are the space you meant. Then add `KEY:ID` to `CONFLUENCE_SPACES`, add the space to the table in the comment above the list, and redeploy the hooks. The space is then read only. Add an entry to `CONFLUENCE_SPACE_GRANTS` only if Claude Code should also write to it. The hook holds the id on the assumption that Confluence keeps it fixed for the life of the space, which has not been checked against Atlassian's documentation. A changed id fails closed, because the calls that name it are then denied.
 
 **Renamed spaces.** A renamed space can answer to two names. Renaming a space in Confluence can leave the `key` as it was and set an `alias`, which is what the space's web address then shows. The response carries both. The hook matches names exactly, so a name is allowed only if it has its own entry, and a space with a key and an alias needs one entry for each, both with the same id. The first listed space is an example. After it was renamed to "Product Management & QMS", the response still gave the key `APAD` and the same id, with the alias `PMQMS` and the address `/spaces/PMQMS`, and the lookup address with `PMQMS` in place of `KEY` returned that same id. It is listed under both names. Whether a CQL query accepts the alias in a `space` clause has not been tested.
 
@@ -351,9 +361,13 @@ Each entry is `KEY:ID`, the space key and the numeric space id, because the tool
 - search it
 - list its content
 - read a page, live doc or blog post
-- create pages, live docs, blog posts and folders at the space root
-- edit a page or blog post it has read in the same session, with a change comment recorded in the page history
-- add a comment to such a page or blog post, and list its comments
+- list the comments on a page or blog post it has read in the same session
+
+Where the space has the grant for it, Claude Code can also:
+
+- create pages, live docs, blog posts and folders at the space root (`create`)
+- edit a page or blog post it has read in the same session, with a change comment sent for the page history (`edit`)
+- add a comment to such a page or blog post (`comment`)
 
 It cannot delete, archive, move or copy content, change who may see or edit it, transfer its ownership, edit a live doc, whiteboard or database, reply to, edit or resolve a comment, create content under a parent page, or read or restore a page's version history. Those tools are left off the tool allowlist. Deleting, archiving and permissions stay with a person. The comment tools that name a comment id wait on a way to tie a comment id to a listed space.
 
@@ -372,6 +386,7 @@ It cannot delete, archive, move or copy content, change who may see or edit it, 
 
 1. When `confluence-space-check.sh` checks a page read, it also records the session id, the content id, the content type and the space id, taken from `data.id`, `data.type` and `data.spaceId` in the response. The record is `~/.claude/debug/confluence-seen.jsonl`.
 2. Before one of the three tools runs, `mcp-policy-check.sh` looks its content id up in that record. The call is allowed only where the last line for this session and content id gives a type of `page` or `blogpost` and a space that is on `CONFLUENCE_SPACES` now. Otherwise it is denied with `content_not_read`, and the reason tells the session to read the page first.
+3. For an update or a new comment, the space in that line must also have the `edit` or the `comment` grant in `CONFLUENCE_SPACE_GRANTS`, or the call is denied with `space_grant_missing`. Listing comments is a read and needs no grant.
 
 Atlassian's own description of `updateConfluenceContent` requires a `snapshotToken` from a prior `getConfluenceContent` for a page edit, so the read is a step an edit takes anyway.
 
@@ -381,8 +396,6 @@ Atlassian's own description of `updateConfluenceContent` requires a `snapshotTok
 - **A later read can withdraw a record.** A read is recorded whether or not its space is listed, and the last line counts. Content that has moved out of a listed space loses its record the next time it is read.
 - **The record must not be writable by the session.** A session that could add a line could grant itself any content id. `managed-settings.json` denies the Edit and Write tools on `~/.claude/debug/**`. Sandboxed Bash was observed to be kept out of that directory by the sandbox's write list on one machine, which has not been checked more widely.
 - **Residual cases.** Content moved to another space by someone after the session read it stays writable for that session until it is read again. The record is kept per session and is never trimmed. If the record cannot be written, the read still succeeds and the later write is denied.
-
-**More work is required before page edits can be allowed.** The hook first needs a way to tie a content id to a listed space before the edit is made. Edits should then go through the Confluence version model, so that each one is made as a new page version with a version message and can be compared with, or restored from, the versions before it. Until that work is done, edit existing pages in Confluence itself.
 
 **Archiving and deleting stay with a person.** `archiveConfluenceContent`, `unarchiveConfluenceContent` and any delete tool are left off the tool allowlist, so the default deny blocks them. So are `moveConfluenceContent` and `copyConfluenceContent`, because either can carry content across a space boundary. Archive or delete content in the Confluence space itself.
 
@@ -412,6 +425,7 @@ The next `/mcp` connection attempt will require re-consent.
 | A call is denied with "Jira project not in the policy allowlist" | The project (or, for `createJiraIssueLink`, either end) is not on `ATLASSIAN_PROJECTS`, or a JQL query is not bounded to allowlisted projects | Use a `KEY-123` issue key or `KEY` project key from an allowlisted project, and write JQL as an AND-only query with a `project = KEY` / `project in (...)` clause. To reach a new project, propose adding its key to `ATLASSIAN_PROJECTS` through the usual PR process |
 | A Confluence page read returns "Confluence content withheld by confluence-space-check.sh" | The page is not in a listed space, or the hook could not find a space id in the response | If the notice says the page is not in a listed space, that is the control working. If it says no space id was found and lists field names, the response shape differs from the paths the hook reads. Send the field names to the maintainers so the path can be set, as [Reading a page](#reading-a-page) sets out |
 | A call is denied with "Confluence space not in the policy allowlist" | The space is not on `CONFLUENCE_SPACES`, the call names a parent page instead of the space, or a CQL query is not bounded to listed spaces | Name a listed space by key or id as the table under [Confluence space scoping](#confluence-space-scoping) sets out, and write CQL as an AND-only query with a `space = KEY` clause and double-quoted search terms. To reach a new space, propose adding its `KEY:ID` entry to `CONFLUENCE_SPACES` through the usual PR process |
+| A Confluence write is denied with "This Confluence space is read only under the policy" | The space is listed but has no grant for that kind of write | That is the default for a listed space. To turn creating, editing or commenting on for it, propose adding the grant to its entry in `CONFLUENCE_SPACE_GRANTS` through the usual PR process |
 
 ### Audit and visibility
 

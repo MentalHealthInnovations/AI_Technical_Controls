@@ -42,6 +42,8 @@ Optional: `tool_name`, for hooks that branch on it. The MCP cases need it, becau
 
 Both Confluence hooks share a record of the content a session has read, which the policy hook consults before it allows an edit or a comment. A case can carry a `session_id`, a `seen` list of lines to seed that record with, and an `expect_seen` value that the record must hold for the session afterwards. Such a case runs with `HOME` set to a directory of its own, so it starts from the lines it seeds and leaves the real record alone. Cases without those fields run against the real `HOME`, as before.
 
+A listed Confluence space is read only unless `CONFLUENCE_SPACE_GRANTS` gives it a grant, and a hook never reads that list from the environment. A case can carry a `grants` value to stand in for it. Such a case runs against a copy of the hook's directory, with the value assigned at the end of the copied `lib/confluence-spaces.sh`.
+
 ## Bash policy tests
 
 `cases/bash-policy.jsonl` covers tofu, terragrunt's `hcl format`, trivy and uv in [bash-policy-check.sh](../opt/claude/hooks/bash-policy-check.sh), with the chained, wrapped and flag-carrying forms the hook denies. `/test-guardrails` checks the rest of the hook's policy live.
