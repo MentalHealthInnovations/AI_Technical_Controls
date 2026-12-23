@@ -147,6 +147,7 @@
       "Write(./.pre-commit-config.yaml)",
       "Write(./**/.pre-commit-config.yaml)",
       "Edit(/Library/Application Support/ClaudeCode/**)",
+      "Edit(~/.claude/debug/**)",
 
       "Write(./.env)",
       "Write(./.env.*)",
@@ -196,6 +197,7 @@
       "Write(./.git/packed-refs)",
       "Write(./.husky/**)",
       "Write(/Library/Application Support/ClaudeCode/**)",
+      "Write(~/.claude/debug/**)",
 
       "WebSearch(*)"
     ]
@@ -431,6 +433,15 @@
           {
             "type": "command",
             "command": "/opt/claude/hooks/output-redact.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__atlassian__getConfluenceContent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/opt/claude/hooks/confluence-space-check.sh"
           }
         ]
       }

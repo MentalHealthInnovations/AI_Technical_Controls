@@ -11,6 +11,8 @@ set -u
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib/audit-log.sh
 source "$HOOK_DIR/lib/audit-log.sh"
+# shellcheck source=lib/confluence-spaces.sh
+source "$HOOK_DIR/lib/confluence-spaces.sh"
 audit_init "mcp-policy"
 
 # Allowlist of permitted tools, keyed by server. To grant a tool, add its bare <tool>
@@ -45,22 +47,37 @@ is_allowed() {
       # omitted, because they run another tool named in their arguments and so would
       # pass any tool this list does not name.
       #
-      # The Confluence tools listed are the ones whose arguments name a space, so that
-      # confluence_scope_ok below can bind each call to CONFLUENCE_SPACES. Confluence
-      # access is therefore partial. In a listed space Claude Code can look up the
-      # space, search it, list its content, and create pages, live docs, blog posts and
-      # folders at the space root. It cannot open or edit an existing page. Omitted on
-      # purpose:
-      #   The tools that take only a content id (getConfluenceContent,
-      #     updateConfluenceContent, the version, comment, descendant and ancestor
-      #     tools), because the arguments do not say which space the content is in and
-      #     this hook cannot ask Atlassian. More work is required before page edits can
-      #     be allowed. The hook needs a way to tie a content id to a listed space, and
-      #     the edits should then go through the Confluence version model.
+      # Four of the Confluence tools listed carry the space in their arguments, so that
+      # confluence_scope_ok below can bind each call to CONFLUENCE_SPACES before it is
+      # made. getConfluenceContent does not. It names only a content id, so the space is
+      # checked after the read, by the PostToolUse hook confluence-space-check.sh, which
+      # replaces the result unless the page is in a listed space. That hook also records
+      # each read, and the record is what binds the three tools that act on existing
+      # content. updateConfluenceContent, createConfluenceComment and
+      # listConfluenceComments name a content id too, and a check after the call is too
+      # late for a write. So confluence_scope_ok allows each of them only for a page or
+      # blog post that this session has already read and found in a listed space.
+      #
+      # getContentFormatGuide is listed because a read in html format tells the session
+      # to call it before an update. Its arguments are the name of an operation and a
+      # path within the guide. It names no space and no content, so nothing binds it.
+      #
+      # Confluence access is still partial. In a listed space Claude Code can look up
+      # the space, search it, list its content, read a page and list the comments on
+      # one. Where the space has the grant for it in CONFLUENCE_SPACE_GRANTS, Claude
+      # Code can also create pages, live docs, blog posts and folders at the space
+      # root, edit a page or blog post it has read, and add a comment to one. Omitted
+      # on purpose:
+      #   The reply, comment edit and comment resolution tools and getConfluenceComment,
+      #     which name a comment id. Nothing yet ties a comment id to a listed space.
+      #   The version, descendant and ancestor tools, which nothing has needed yet.
+      #     restoreConfluenceContentVersion would also write without a version message.
       #   archiveConfluenceContent, unarchiveConfluenceContent and any delete tool,
       #     because archiving and deleting stay with a person in the Confluence space.
       #   moveConfluenceContent and copyConfluenceContent, because either can carry
       #     content across a space boundary.
+      #   The permission and restriction tools, because who may see or edit content is
+      #     decided by a person.
       allowed="getAccessibleAtlassianResources atlassianUserInfo getJiraIssue \
                listJiraIssueRemoteIssueLinks getJiraIssueTypeMetaWithFields \
                listJiraProjectIssueTypesMetadata listJiraIssueLinkTypes \
@@ -69,7 +86,9 @@ is_allowed() {
                createJiraIssue editJiraIssue transitionJiraIssue \
                addOrEditJiraIssueComment addOrEditJiraIssueWorklog createJiraIssueLink \
                getConfluenceSpace searchConfluence listConfluenceContent \
-               createConfluenceContent"
+               createConfluenceContent getConfluenceContent \
+               updateConfluenceContent createConfluenceComment listConfluenceComments \
+               getContentFormatGuide"
       ;;
     github)
       # Reads, plus the issue and pull request writes, which repo_scope_ok binds to
@@ -188,64 +207,9 @@ jql_scope_ok() {
 }
 
 # --- Confluence space allowlist ----------------------------------------------
-# Confluence tools that name a space are bound to these spaces, and every other space is
-# denied. This list is separate from ATLASSIAN_PROJECTS because Jira project keys and
-# Confluence space keys are different namespaces, so one shared list would grant a Jira
-# project and a Confluence space that happen to share a key. An empty list denies every
-# space-scoped Confluence call.
-#
-# Each entry is KEY:ID, with no spaces. Both halves are needed, because the tools do not
-# agree on which one they take. getConfluenceSpace and a searchConfluence query name the
-# key, and listConfluenceContent and createConfluenceContent name the numeric space id.
-#
-# To add a space, look its id up by opening this address in a browser while signed in to
-# Confluence, with the space key in place of KEY:
-#   https://mentalhealthinnovations.atlassian.net/wiki/rest/api/space/KEY
-# The response is JSON. Take the top-level "id" (a number) and check that "key" and
-# "name" are the space you meant. Then add KEY:ID below and a line to this table.
-#
-# A renamed space can answer to two names. Renaming a space in Confluence can leave the
-# "key" as it was and set an "alias", which is what the space's web address then shows.
-# The response carries both. This list matches names exactly, so a name is allowed only
-# if it has its own entry, and a space with a key and an alias needs one entry for each,
-# both with the same id. The first space below is an example. After it was renamed, the
-# response still gave the key APAD and the same id, with the alias PMQMS and the address
-# /spaces/PMQMS, and the lookup address with PMQMS in place of KEY returned that same
-# id. Whether a search accepts the alias in a space clause has not been tested.
-#
-#   Entry              Space name
-#   PMQMS:5447614474   Product Management & QMS (alias, set when the space was renamed)
-#   APAD:5447614474    The same space by its key (was AI Product & App Development)
-#   COUNS:5415796780   Counselling
-#
-# The id is held here on the assumption that Confluence keeps it fixed for the life of
-# the space, which has not been checked against Atlassian's documentation. A changed id
-# fails closed, because the calls that name it are then denied.
-CONFLUENCE_SPACES="PMQMS:5447614474 APAD:5447614474 COUNS:5415796780"
-
-# confluence_key_allowed <key>. True iff <key> (any case) is an alphanumeric space key
-# with an entry in CONFLUENCE_SPACES. A personal space key (~accountId) fails the key
-# shape and is denied.
-confluence_key_allowed() {
-  local want entry
-  want="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
-  [[ "$want" =~ ^[A-Z][A-Z0-9_]*$ ]] || return 1
-  for entry in $CONFLUENCE_SPACES; do
-    [[ "$(printf '%s' "${entry%%:*}" | tr '[:lower:]' '[:upper:]')" == "$want" ]] && return 0
-  done
-  return 1
-}
-
-# confluence_space_id_allowed <id>. True iff <id> is all digits and is the id half of an
-# entry in CONFLUENCE_SPACES.
-confluence_space_id_allowed() {
-  local entry
-  [[ "$1" =~ ^[0-9]+$ ]] || return 1
-  for entry in $CONFLUENCE_SPACES; do
-    [[ "$entry" == *:* && "${entry#*:}" == "$1" ]] && return 0
-  done
-  return 1
-}
+# The list of spaces, CONFLUENCE_SPACES, and the two functions that match a key or an id
+# against it live in lib/confluence-spaces.sh, sourced at the top of this file. They are
+# shared with confluence-space-check.sh. To add a space, edit the list there.
 
 # cql_scope_ok <cql>. True iff the Confluence Query Language (CQL) query is bounded to
 # allowlisted spaces. The rule is the one jql_scope_ok applies: an AND-only query (no OR,
@@ -295,10 +259,77 @@ cql_scope_ok() {
 # confluence_scope_ok <server> <tool> <payload>. True unless a Confluence call names a
 # space outside CONFLUENCE_SPACES. Each branch denies when its argument is absent, so a
 # call that carries the space under another name is denied instead of passed unscoped.
+#
+# On a false return, scope_deny_short and scope_deny_user hold the audit label and the
+# reason given to the session. The branches for existing content set their own, so that
+# the session is told what to do next, such as reading the page first.
+#
+# A listed space is read only by default. Creating, editing and commenting each need the
+# matching grant for the space in CONFLUENCE_SPACE_GRANTS, in lib/confluence-spaces.sh,
+# and a call without it is denied with space_grant_missing.
+#
+# Pages and blog posts are the content that may be edited or commented on, named in each
+# call to confluence_seen_space and confluence_seen_ok below. Both keep a version
+# history. Live docs are left out until the way they record a version has been checked,
+# and whiteboards, databases and folders have no version history to rely on.
 confluence_scope_ok() {
-  local server="$1" tool="$2" pl="$3" v
+  local server="$1" tool="$2" pl="$3" v sid space
+  scope_deny_short="space_not_in_allowlist"
+  scope_deny_user="Confluence space not in the policy allowlist for this server"
   [[ "$server" == atlassian ]] || return 0
   case "$tool" in
+    updateConfluenceContent)
+      # The arguments are an allowlist. Left out on purpose: contentUrl and access_link,
+      # which are other ways to name content. ownerId, which hands the page to another
+      # person. draft, so that every edit is published as a version. headerImage, which
+      # the tool describes as not changing the body version, and contentWidth.
+      scope_deny_short="edit_argument_not_allowed"
+      scope_deny_user="This Confluence update carries an argument the policy does not allow. Allowed: contentId, snapshotToken, title, body, edits, minorEdit, dryRun and versionMessage"
+      printf '%s' "$pl" | jq -e '.tool_input | type == "object" and ((keys - ["cloudId", "contentId", "snapshotToken", "title", "body", "edits", "minorEdit", "dryRun", "versionMessage"]) | length == 0)' >/dev/null || return 1
+      # The content must be a page or blog post this session has read in a listed space.
+      scope_deny_short="content_not_read"
+      scope_deny_user="Read this page with getConfluenceContent first, by its numeric contentId. An update is allowed only for a page or blog post this session has read in a listed space"
+      sid="$(printf '%s' "$pl" | jq -r '.session_id // empty')"
+      v="$(printf '%s' "$pl" | jq -r '.tool_input.contentId | if type == "string" then . else empty end')"
+      v="$(confluence_seen_space "$sid" "$v" page blogpost)" || return 1
+      # And that space must have editing turned on.
+      scope_deny_short="space_grant_missing"
+      scope_deny_user="This Confluence space is read only under the policy. Editing is not turned on for it"
+      confluence_space_grants "$v" edit || return 1
+      # Every edit carries a change comment for the page history: one line, with
+      # something in it, of at most 200 characters.
+      scope_deny_short="version_message_missing"
+      scope_deny_user="Add a versionMessage to this update: one short line, 200 characters at most, saying what changed. It is recorded in the page history"
+      printf '%s' "$pl" | jq -e '.tool_input.versionMessage | type == "string" and test("^[^\\r\\n]{1,200}$") and test("\\S")' >/dev/null
+      ;;
+    createConfluenceComment)
+      # A new top-level comment only. parentCommentId (a reply) names a comment id,
+      # which nothing ties to a space, and access_link is another route to content.
+      scope_deny_short="comment_argument_not_allowed"
+      scope_deny_user="This Confluence comment carries an argument the policy does not allow. Allowed: contentId, commentType, inlineSelection and body. Replies are not allowed yet"
+      printf '%s' "$pl" | jq -e '.tool_input | type == "object" and ((keys - ["cloudId", "contentId", "commentType", "inlineSelection", "body"]) | length == 0)' >/dev/null || return 1
+      scope_deny_short="content_not_read"
+      scope_deny_user="Read this page with getConfluenceContent first, by its numeric contentId. A comment is allowed only on a page or blog post this session has read in a listed space"
+      sid="$(printf '%s' "$pl" | jq -r '.session_id // empty')"
+      v="$(printf '%s' "$pl" | jq -r '.tool_input.contentId | if type == "string" then . else empty end')"
+      v="$(confluence_seen_space "$sid" "$v" page blogpost)" || return 1
+      # And that space must have commenting turned on.
+      scope_deny_short="space_grant_missing"
+      scope_deny_user="This Confluence space is read only under the policy. Commenting is not turned on for it"
+      confluence_space_grants "$v" comment
+      ;;
+    listConfluenceComments)
+      # A read, but one that can be bound beforehand, because the page it names has
+      # already been read and placed in a space. It needs no grant beyond a listed space.
+      scope_deny_short="comment_argument_not_allowed"
+      scope_deny_user="An access link is not allowed when listing Confluence comments"
+      printf '%s' "$pl" | jq -e '.tool_input | type == "object" and (has("access_link") | not)' >/dev/null || return 1
+      scope_deny_short="content_not_read"
+      scope_deny_user="Read this page with getConfluenceContent first, by its numeric contentId. Comments can be listed only for a page or blog post this session has read in a listed space"
+      sid="$(printf '%s' "$pl" | jq -r '.session_id // empty')"
+      v="$(printf '%s' "$pl" | jq -r '.tool_input["content-id"] | if type == "string" then . else empty end')"
+      confluence_seen_ok "$sid" "$v" page blogpost
+      ;;
     getConfluenceSpace)
       v="$(printf '%s' "$pl" | jq -r '.tool_input.spaceIdOrKey // empty | tostring')"
       confluence_key_allowed "$v" || confluence_space_id_allowed "$v"
@@ -319,12 +350,30 @@ confluence_scope_ok() {
       # page (parentContentId or parentContentUrl) is denied, because a content id does
       # not say which space it is in.
       printf '%s' "$pl" | jq -e '.tool_input.parent | type == "object" and keys == ["spaceId"]' >/dev/null || return 1
-      v="$(printf '%s' "$pl" | jq -r '.tool_input.parent.spaceId // empty | tostring')"
-      confluence_space_id_allowed "$v" || return 1
+      space="$(printf '%s' "$pl" | jq -r '.tool_input.parent.spaceId // empty | tostring')"
+      confluence_space_id_allowed "$space" || return 1
       # Only the types that keep a version history, plus folders. The Confluence version
       # tools cover pages, live docs and blog posts, not whiteboards or databases.
       v="$(printf '%s' "$pl" | jq -r '.tool_input.contentType // empty')"
-      [[ "$v" == page || "$v" == live_doc || "$v" == blogpost || "$v" == folder ]]
+      [[ "$v" == page || "$v" == live_doc || "$v" == blogpost || "$v" == folder ]] || return 1
+      # And the space must have creating turned on.
+      scope_deny_short="space_grant_missing"
+      scope_deny_user="This Confluence space is read only under the policy. Creating content is not turned on for it"
+      confluence_space_grants "$space" create
+      ;;
+    getConfluenceContent)
+      # The arguments name a content id, not a space, so nothing here can bind the call
+      # to a space. confluence-space-check.sh does that after the read. This branch
+      # checks only what can be checked beforehand.
+      #
+      # That hook must be present, or a page from any space would reach the session.
+      [[ -x "$HOOK_DIR/confluence-space-check.sh" ]] || return 1
+      # An access link is another route to content, so it is denied.
+      printf '%s' "$pl" | jq -e '.tool_input | has("access_link") | not' >/dev/null || return 1
+      # Document formats only. The other formats are for whiteboards, databases and
+      # embeds, and png answers with a download address in place of the content.
+      v="$(printf '%s' "$pl" | jq -r '.tool_input.content_format // "html"')"
+      [[ "$v" == html || "$v" == markdown ]]
       ;;
     *)
       return 0
@@ -485,9 +534,10 @@ if is_allowed "$server" "$tool"; then
   if ! project_scope_ok "$server" "$tool" "$payload"; then
     emit_deny "project_not_in_allowlist" "Jira project not in the policy allowlist for this server"
   fi
-  # And space-bearing Confluence calls to CONFLUENCE_SPACES.
+  # And Confluence calls to CONFLUENCE_SPACES, by the space they name or, for a call on
+  # existing content, by the record of what this session has read.
   if ! confluence_scope_ok "$server" "$tool" "$payload"; then
-    emit_deny "space_not_in_allowlist" "Confluence space not in the policy allowlist for this server"
+    emit_deny "$scope_deny_short" "$scope_deny_user"
   fi
   # A pull request approval stays with a person. Checked before the repository
   # scope so the deny reason names this layer even for an out-of-scope repository.
