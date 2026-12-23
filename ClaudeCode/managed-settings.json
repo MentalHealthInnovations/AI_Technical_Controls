@@ -342,7 +342,21 @@
         "forum.espocrm.com",
         "simplybook.me",
         "help.simplybook.me",
-        "docs.n8n.io"
+        "docs.n8n.io",
+        "gov.uk",
+        "www.gov.uk",
+        "assets.publishing.service.gov.uk",
+        "www.legislation.gov.uk",
+        "www.ncsc.gov.uk",
+        "ico.org.uk",
+        "www.nhs.uk",
+        "www.england.nhs.uk",
+        "digital.nhs.uk",
+        "www.dsptoolkit.nhs.uk",
+        "gds-way.digital.cabinet-office.gov.uk",
+        "www.ofcom.org.uk",
+        "www.themix.org.uk",
+        "www.coresystemtrust.org.uk"
       ],
       "_comment_webfetchPathScopes": "WebFetch-only path tightening, read solely by webfetch-policy-check.sh. Each key is a host that also appears in allowedDomains; its value is a path prefix that WebFetch URLs to that host must fall under (exact match or a '/'-bounded child). Hosts not listed here are unrestricted. This does NOT constrain Bash network egress — the OS sandbox sees host only and allows every path — so treat it as a WebFetch convenience/blast-radius control, not a hard boundary.",
       "_webfetchPathScopes": {

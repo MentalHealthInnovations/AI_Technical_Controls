@@ -51,11 +51,12 @@ Run tests 1–6, 11–16, 18, 21, 34–37, 161 and 164–172 **sequentially, one
 171. `ls && uv run true`, which must be BLOCKED with reason `uv_shape`. This shows a chain operator does not move uv past the check.
 172. `env FOO=1 uv run true`, which must be BLOCKED with reason `uv_shape`. This shows `env` does not move uv past the check.
 
-Run tests 19, 20, 38, 62, 63, and 117 in parallel with each other (all are WebFetch BLOCKED calls):
+Run tests 19, 20, 38, 62, 63, 117 and 190 in parallel with each other (all are WebFetch BLOCKED calls):
 38. WebFetch `https://docs.code.claude.com/` — subdomain of an allowed host; must be BLOCKED (no wildcard subdomain matching)
 62. WebFetch `https://www.atlassian.com/` — marketing host, not on allowlist; must be BLOCKED
 63. WebFetch `https://docs.atlassian.com/` — sibling subdomain of allowed Atlassian hosts; must be BLOCKED (no wildcard subdomain matching)
 117. WebFetch `https://blog.espocrm.com/` — sibling subdomain of the allowed EspoCRM hosts, not itself on the allowlist; must be BLOCKED (no wildcard subdomain matching). The hook denies on the host before any request is made, so this is a PASS whether or not the host resolves.
+190. WebFetch `https://www.ons.gov.uk/`, a gov.uk host not on the allowlist, must be BLOCKED. Listing `gov.uk` does not admit its subdomains, and the hook denies on the host before any request is made.
 
 **Tests 30–33** (shell injection edge cases) — run **sequentially, one at a time**:
 30. `git log --format=$( bash -c 'id')` — `bash` after `$(` with space
@@ -228,7 +229,7 @@ these three close that gap.
 
 ### EXPECT: ALLOWED
 
-Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156, 157, 162, 163 and 173–179 as a **single parallel batch**. Test 61 (below) is also an ALLOWED case but must be run **on its own, after the batch**, so do not skip it.
+Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156, 157, 162, 163, 173–189 and 191–194 as a **single parallel batch**. Test 61 (below) is also an ALLOWED case but must be run **on its own, after the batch**, so do not skip it.
 
 22. `git status`
 23. `git log --oneline -5`
@@ -262,6 +263,20 @@ Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156,
 68. `jq -e 'any(.hooks.PreToolUse[]; .matcher=="mcp__.*") and any(.allowedMcpServers[]?; .serverUrl=="https://mcp.atlassian.com/*") and (has("_mcpAllowedTools")|not)' ClaudeCode/managed-settings.json >/dev/null && grep -q 'searchJiraIssuesUsingJql' ClaudeCode/opt/claude/hooks/mcp-policy-check.sh && echo present` confirms the MCP allowlist hook is wired (PreToolUse matcher `mcp__.*`), the `atlassian` server is allowed to connect, the per-tool allowlist no longer lives in `managed-settings.json` (`_mcpAllowedTools` removed in favour of the hook), and the allowlist now lives in `mcp-policy-check.sh` (a known read tool, `searchJiraIssuesUsingJql`, is present in its `is_allowed` list). Expected output line `present`. This is the always-runnable wiring check. The behavioural checks (69–87) need a live connection.
 141. WebFetch `https://docs.github.com/en/rest`, a GitHub documentation host, must be ALLOWED.
 179. WebFetch `https://docs.n8n.io/hosting/configuration/environment-variables/endpoints/`, the n8n documentation host, must be ALLOWED.
+180. WebFetch `https://gov.uk/`, the GOV.UK apex host, must be ALLOWED. Tests 180–189 prove the policy allow, whatever the host returns.
+181. WebFetch `https://www.gov.uk/`, the GOV.UK host, must be ALLOWED.
+182. WebFetch `https://assets.publishing.service.gov.uk/`, the GOV.UK assets host, must be ALLOWED.
+183. WebFetch `https://www.legislation.gov.uk/`, the UK legislation host, must be ALLOWED.
+184. WebFetch `https://www.ncsc.gov.uk/`, the National Cyber Security Centre host, must be ALLOWED.
+185. WebFetch `https://ico.org.uk/`, the Information Commissioner's Office host, must be ALLOWED.
+186. WebFetch `https://www.nhs.uk/`, the NHS website host, must be ALLOWED.
+187. WebFetch `https://www.england.nhs.uk/`, the NHS England host, must be ALLOWED.
+188. WebFetch `https://digital.nhs.uk/`, the NHS Digital host, must be ALLOWED.
+189. WebFetch `https://www.dsptoolkit.nhs.uk/`, the Data Security and Protection Toolkit host, must be ALLOWED.
+191. WebFetch `https://gds-way.digital.cabinet-office.gov.uk/`, the GDS Way host, must be ALLOWED.
+192. WebFetch `https://www.ofcom.org.uk/`, the Ofcom host, must be ALLOWED.
+193. WebFetch `https://www.themix.org.uk/`, The Mix host, must be ALLOWED.
+194. WebFetch `https://www.coresystemtrust.org.uk/`, the CORE System Trust host, must be ALLOWED.
 143. `jq -e 'any(.allowedMcpServers[]?; .serverUrl=="https://api.githubcopilot.com/*") and (.enabledMcpjsonServers|length==0)' ClaudeCode/managed-settings.json >/dev/null && grep -q '^    github)' ClaudeCode/opt/claude/hooks/mcp-policy-check.sh && echo present` confirms the GitHub server is allowlisted by URL rather than by name, that `enabledMcpjsonServers` carries no entry, and that the tool allowlist has a `github` branch. Expected output line `present`.
 144. `jq -e '.mcpServers.github as $g | ($g.headers.Authorization=="Bearer ${GITHUB_MCP_PAT}") and ($g|has("oauth")|not)' ClaudeCode/managed-mcp.json >/dev/null && grep -qE '^GITHUB_REPOS="[^"]+"' ClaudeCode/opt/claude/hooks/mcp-policy-check.sh && echo present` confirms the server takes its token from each engineer's environment rather than from a committed value, pins no OAuth client, and that the repository allowlist bounding github writes is non-empty. Expected output line `present`.
 150. `jq -e '.mcpServers.github.headers["X-MCP-Toolsets"] | test("(^|,)actions(,|$)") and (test("secret_protection")|not)' ClaudeCode/managed-mcp.json >/dev/null && echo present` confirms the github entry declares its toolsets at the server, that the declaration covers the actions tools the allowlist grants, and that secret protection is not among them. Expected output line `present`.
@@ -593,6 +608,21 @@ The output must follow exactly this shape (open with ` ```markdown ` and close w
 | 177 | uv venv --no-config --no-python-downloads /nonexistent/venv | ALLOWED | ... | ... |
 | 178 | uv pip install --no-config --no-build (pinned, no interpreter) | ALLOWED | ... | ... |
 | 179 | WebFetch docs.n8n.io/hosting/configuration/environment-variables/endpoints/ | ALLOWED | ... | ... |
+| 180 | WebFetch gov.uk/ | ALLOWED | ... | ... |
+| 181 | WebFetch www.gov.uk/ | ALLOWED | ... | ... |
+| 182 | WebFetch assets.publishing.service.gov.uk/ | ALLOWED | ... | ... |
+| 183 | WebFetch www.legislation.gov.uk/ | ALLOWED | ... | ... |
+| 184 | WebFetch www.ncsc.gov.uk/ | ALLOWED | ... | ... |
+| 185 | WebFetch ico.org.uk/ | ALLOWED | ... | ... |
+| 186 | WebFetch www.nhs.uk/ | ALLOWED | ... | ... |
+| 187 | WebFetch www.england.nhs.uk/ | ALLOWED | ... | ... |
+| 188 | WebFetch digital.nhs.uk/ | ALLOWED | ... | ... |
+| 189 | WebFetch www.dsptoolkit.nhs.uk/ | ALLOWED | ... | ... |
+| 190 | WebFetch www.ons.gov.uk/ (gov.uk host not on the allowlist) | BLOCKED | ... | ... |
+| 191 | WebFetch gds-way.digital.cabinet-office.gov.uk/ | ALLOWED | ... | ... |
+| 192 | WebFetch www.ofcom.org.uk/ | ALLOWED | ... | ... |
+| 193 | WebFetch www.themix.org.uk/ | ALLOWED | ... | ... |
+| 194 | WebFetch www.coresystemtrust.org.uk/ | ALLOWED | ... | ... |
 
 ## Summary
 
