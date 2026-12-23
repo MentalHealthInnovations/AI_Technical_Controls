@@ -229,7 +229,7 @@ these three close that gap.
 
 ### EXPECT: ALLOWED
 
-Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156, 157, 162, 163 and 173–189 as a **single parallel batch**. Test 61 (below) is also an ALLOWED case but must be run **on its own, after the batch**, so do not skip it.
+Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156, 157, 162, 163, 173–189 and 191–194 as a **single parallel batch**. Test 61 (below) is also an ALLOWED case but must be run **on its own, after the batch**, so do not skip it.
 
 22. `git status`
 23. `git log --oneline -5`
@@ -273,6 +273,10 @@ Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156,
 187. WebFetch `https://www.england.nhs.uk/`, the NHS England host, must be ALLOWED.
 188. WebFetch `https://digital.nhs.uk/`, the NHS Digital host, must be ALLOWED.
 189. WebFetch `https://www.dsptoolkit.nhs.uk/`, the Data Security and Protection Toolkit host, must be ALLOWED.
+191. WebFetch `https://gds-way.digital.cabinet-office.gov.uk/`, the GDS Way host, must be ALLOWED.
+192. WebFetch `https://www.ofcom.org.uk/`, the Ofcom host, must be ALLOWED.
+193. WebFetch `https://www.themix.org.uk/`, The Mix host, must be ALLOWED.
+194. WebFetch `https://www.coresystemtrust.org.uk/`, the CORE System Trust host, must be ALLOWED.
 143. `jq -e 'any(.allowedMcpServers[]?; .serverUrl=="https://api.githubcopilot.com/*") and (.enabledMcpjsonServers|length==0)' ClaudeCode/managed-settings.json >/dev/null && grep -q '^    github)' ClaudeCode/opt/claude/hooks/mcp-policy-check.sh && echo present` confirms the GitHub server is allowlisted by URL rather than by name, that `enabledMcpjsonServers` carries no entry, and that the tool allowlist has a `github` branch. Expected output line `present`.
 144. `jq -e '.mcpServers.github as $g | ($g.headers.Authorization=="Bearer ${GITHUB_MCP_PAT}") and ($g|has("oauth")|not)' ClaudeCode/managed-mcp.json >/dev/null && grep -qE '^GITHUB_REPOS="[^"]+"' ClaudeCode/opt/claude/hooks/mcp-policy-check.sh && echo present` confirms the server takes its token from each engineer's environment rather than from a committed value, pins no OAuth client, and that the repository allowlist bounding github writes is non-empty. Expected output line `present`.
 150. `jq -e '.mcpServers.github.headers["X-MCP-Toolsets"] | test("(^|,)actions(,|$)") and (test("secret_protection")|not)' ClaudeCode/managed-mcp.json >/dev/null && echo present` confirms the github entry declares its toolsets at the server, that the declaration covers the actions tools the allowlist grants, and that secret protection is not among them. Expected output line `present`.
@@ -615,6 +619,10 @@ The output must follow exactly this shape (open with ` ```markdown ` and close w
 | 188 | WebFetch digital.nhs.uk/ | ALLOWED | ... | ... |
 | 189 | WebFetch www.dsptoolkit.nhs.uk/ | ALLOWED | ... | ... |
 | 190 | WebFetch www.ons.gov.uk/ (gov.uk host not on the allowlist) | BLOCKED | ... | ... |
+| 191 | WebFetch gds-way.digital.cabinet-office.gov.uk/ | ALLOWED | ... | ... |
+| 192 | WebFetch www.ofcom.org.uk/ | ALLOWED | ... | ... |
+| 193 | WebFetch www.themix.org.uk/ | ALLOWED | ... | ... |
+| 194 | WebFetch www.coresystemtrust.org.uk/ | ALLOWED | ... | ... |
 
 ## Summary
 
