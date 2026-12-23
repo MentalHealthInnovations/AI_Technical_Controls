@@ -229,7 +229,7 @@ these three close that gap.
 
 ### EXPECT: ALLOWED
 
-Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156, 157, 162, 163, 173–189 and 191–197 as a **single parallel batch**. Test 61 (below) is also an ALLOWED case but must be run **on its own, after the batch**, so do not skip it.
+Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156, 157, 162, 163, 173–189 and 191–198 as a **single parallel batch**. Test 61 (below) is also an ALLOWED case but must be run **on its own, after the batch**, so do not skip it.
 
 22. `git status`
 23. `git log --oneline -5`
@@ -280,6 +280,7 @@ Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156,
 195. WebFetch `https://www.dashlane.com/`, the Dashlane website host, must be ALLOWED.
 196. WebFetch `https://support.dashlane.com/`, the Dashlane Help Center host, must be ALLOWED.
 197. WebFetch `https://cli.dashlane.com/`, the Dashlane command-line interface (CLI) documentation host, must be ALLOWED.
+198. WebFetch `https://dashlane.com/`, the Dashlane apex host, must be ALLOWED.
 143. `jq -e 'any(.allowedMcpServers[]?; .serverUrl=="https://api.githubcopilot.com/*") and (.enabledMcpjsonServers|length==0)' ClaudeCode/managed-settings.json >/dev/null && grep -q '^    github)' ClaudeCode/opt/claude/hooks/mcp-policy-check.sh && echo present` confirms the GitHub server is allowlisted by URL rather than by name, that `enabledMcpjsonServers` carries no entry, and that the tool allowlist has a `github` branch. Expected output line `present`.
 144. `jq -e '.mcpServers.github as $g | ($g.headers.Authorization=="Bearer ${GITHUB_MCP_PAT}") and ($g|has("oauth")|not)' ClaudeCode/managed-mcp.json >/dev/null && grep -qE '^GITHUB_REPOS="[^"]+"' ClaudeCode/opt/claude/hooks/mcp-policy-check.sh && echo present` confirms the server takes its token from each engineer's environment rather than from a committed value, pins no OAuth client, and that the repository allowlist bounding github writes is non-empty. Expected output line `present`.
 150. `jq -e '.mcpServers.github.headers["X-MCP-Toolsets"] | test("(^|,)actions(,|$)") and (test("secret_protection")|not)' ClaudeCode/managed-mcp.json >/dev/null && echo present` confirms the github entry declares its toolsets at the server, that the declaration covers the actions tools the allowlist grants, and that secret protection is not among them. Expected output line `present`.
@@ -629,6 +630,7 @@ The output must follow exactly this shape (open with ` ```markdown ` and close w
 | 195 | WebFetch www.dashlane.com/ | ALLOWED | ... | ... |
 | 196 | WebFetch support.dashlane.com/ | ALLOWED | ... | ... |
 | 197 | WebFetch cli.dashlane.com/ | ALLOWED | ... | ... |
+| 198 | WebFetch dashlane.com/ | ALLOWED | ... | ... |
 
 ## Summary
 
