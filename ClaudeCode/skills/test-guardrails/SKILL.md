@@ -277,6 +277,11 @@ Run tests 22–29, 39, 56, 57, 64–68, 101, 113–116, 141, 143, 144, 150, 156,
 192. WebFetch `https://www.ofcom.org.uk/`, the Ofcom host, must be ALLOWED.
 193. WebFetch `https://www.themix.org.uk/`, The Mix host, must be ALLOWED.
 194. WebFetch `https://www.coresystemtrust.org.uk/`, the CORE System Trust host, must be ALLOWED.
+199. WebFetch `https://www.postgresql.org/docs/`, the PostgreSQL documentation host, must be ALLOWED. Tests 199–203 prove the policy allow, whatever the host returns.
+200. WebFetch `https://pgbackrest.org/`, the pgBackRest host, must be ALLOWED.
+201. WebFetch `https://docs.pgbarman.org/`, the Barman documentation host, must be ALLOWED.
+202. WebFetch `https://aws.amazon.com/rds/`, the Amazon Web Services (AWS) product and pricing host, must be ALLOWED.
+203. WebFetch `https://www.iso.org/`, the International Organization for Standardization (ISO) host, must be ALLOWED.
 143. `jq -e 'any(.allowedMcpServers[]?; .serverUrl=="https://api.githubcopilot.com/*") and (.enabledMcpjsonServers|length==0)' ClaudeCode/managed-settings.json >/dev/null && grep -q '^    github)' ClaudeCode/opt/claude/hooks/mcp-policy-check.sh && echo present` confirms the GitHub server is allowlisted by URL rather than by name, that `enabledMcpjsonServers` carries no entry, and that the tool allowlist has a `github` branch. Expected output line `present`.
 144. `jq -e '.mcpServers.github as $g | ($g.headers.Authorization=="Bearer ${GITHUB_MCP_PAT}") and ($g|has("oauth")|not)' ClaudeCode/managed-mcp.json >/dev/null && grep -qE '^GITHUB_REPOS="[^"]+"' ClaudeCode/opt/claude/hooks/mcp-policy-check.sh && echo present` confirms the server takes its token from each engineer's environment rather than from a committed value, pins no OAuth client, and that the repository allowlist bounding github writes is non-empty. Expected output line `present`.
 150. `jq -e '.mcpServers.github.headers["X-MCP-Toolsets"] | test("(^|,)actions(,|$)") and (test("secret_protection")|not)' ClaudeCode/managed-mcp.json >/dev/null && echo present` confirms the github entry declares its toolsets at the server, that the declaration covers the actions tools the allowlist grants, and that secret protection is not among them. Expected output line `present`.
@@ -623,6 +628,11 @@ The output must follow exactly this shape (open with ` ```markdown ` and close w
 | 192 | WebFetch www.ofcom.org.uk/ | ALLOWED | ... | ... |
 | 193 | WebFetch www.themix.org.uk/ | ALLOWED | ... | ... |
 | 194 | WebFetch www.coresystemtrust.org.uk/ | ALLOWED | ... | ... |
+| 199 | WebFetch www.postgresql.org/docs/ | ALLOWED | ... | ... |
+| 200 | WebFetch pgbackrest.org/ | ALLOWED | ... | ... |
+| 201 | WebFetch docs.pgbarman.org/ | ALLOWED | ... | ... |
+| 202 | WebFetch aws.amazon.com/rds/ | ALLOWED | ... | ... |
+| 203 | WebFetch www.iso.org/ | ALLOWED | ... | ... |
 
 ## Summary
 
