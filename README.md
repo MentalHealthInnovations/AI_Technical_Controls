@@ -21,6 +21,7 @@ A layered configuration system that makes Claude Code safer to use at scale. The
 | `ClaudeCode/opt/claude/hooks/session-audit.sh` | Audit-only hook for `SessionStart`, `Stop`, `SessionEnd` |
 | `ClaudeCode/opt/claude/hooks/lib/audit-log.sh` | Shared helper: appends a JSONL record per invocation |
 | `ClaudeCode/opt/claude/hooks/lib/redact.sh` | Shared secret-redaction patterns (output + prompt) |
+| `ClaudeCode/opt/claude/hooks/lib/output-redact.jq` | jq definitions for `output-redact.sh`: which strings of a response are scanned, and how the reply is built |
 | `ClaudeCode/opt/claude/bin/upload-audit-logs.sh` | Daily uploader: ships the hook logs to the audit S3 bucket (see appendix) |
 | `ClaudeCode/scripts/pii-staged-scan.sh` | Pre-commit / CI scanner that blocks commits containing PII |
 | `ClaudeCode/pull_claude_governance.sh` | Pulls and deploys policy files; self-updates each run |
@@ -82,7 +83,7 @@ Agent-driven development is significantly slower when every GitHub operation (op
 
 - **Claude's Read tool** is denied on `~/.config/gh/**` (permission rule in `managed-settings.json`).
 - **Bash commands that name the config path** are denied by the `gh_config_path` pre-block in `bash-policy-check.sh`. `gh` never takes its config path as an argument, so any command text mentioning it is an attempt to read the token with an allowlisted text tool.
-- **`output-redact.sh`** blocks any tool output containing a GitHub token (`gh[pousr]_…` / `github_pat_…` patterns) from reaching Claude's context. This is the backstop for path-glob evasion of the pre-block.
+- **`output-redact.sh`** replaces any GitHub token (`gh[pousr]_…` / `github_pat_…` patterns) in tool output before the output reaches Claude's context. This is the backstop for path-glob evasion of the pre-block.
 - **Subcommand allowlist**: only `gh issue|pr|repo|gist|label|release` pass the hook at all; everything else is denied by default. On top of that, two pre-blocks fire ahead of the allowlist: `gh_credential_surface` denies `gh auth` (including `gh auth token`, which prints the live credential), `gh api`, `gh secret`, `gh ssh-key`, `gh gpg-key`, and `gh codespace` explicitly; `gh_subcommand` denies `gist create/edit`, `repo delete/archive/rename/edit/create/fork`, `release create/upload/delete/edit`, and `pr merge --admin`.
 
 **Push-to-main and merge protection is intentionally *not* enforced client-side.** Plain `gh pr merge` and `git push` are allowed by the hook. The control for "don't land unreviewed changes on main" sits in GitHub itself, in branch protection rulesets on governed repos (require a PR with approvals, block force pushes, restrict deletions). Server-side rules hold no matter which client performs the operation, whether Claude, a human terminal, or CI, and that is why they, rather than CLI crippling, are the right place for that control. The one client-side exception is `--admin`, which exists to bypass those rules and is therefore hook-blocked.
@@ -146,7 +147,7 @@ If `claude mcp list` does not show `github`, the deployed `managed-mcp.json` is 
 
 ## Hooks
 
-Hooks are deployed to `/opt/claude/hooks/` and must be present before Claude Code runs. If a policy hook is missing or fails, the operation is blocked.
+Hooks are deployed to `/opt/claude/hooks/` and must be present before Claude Code runs. If a policy hook is missing or fails, the operation is blocked. `output-redact.sh` runs after the call, so it cannot block one, and its entry below says what happens when it fails.
 
 Two roles. **Policy** hooks make allow/deny decisions, and **audit** hooks observe and always allow. Both write to the same JSONL audit trail.
 
@@ -165,7 +166,19 @@ Two roles. **Policy** hooks make allow/deny decisions, and **audit** hooks obser
 - **`webfetch-policy-check.sh`** enforces the domain allowlist.
 - **`pii-path-policy-check.sh`** is a deterministic denylist for file paths that suggest PII content: data exports (`*-export.csv`, `members.xlsx`), record dumps (`users.sql`, `customers.json`), and files inside data folders (`referrals/`, `exports/`, `dumps/`, `pii/`, `dsar/`). Matched case-insensitively against the basename and any parent directory segment. It fires on any tool whose `tool_input` carries a `file_path` (Read, Edit, Write, MultiEdit), so the agent cannot create a PII-named file via Write or Edit either. The same hook decides each path of a GitHub MCP file read or file push, handed to it by `mcp-policy-check.sh`. See [CLAUDE.md](ClaudeCode/CLAUDE.md) for the agent-behaviour layer that handles content discovered after a read.
 - **`pii-content-sniff.sh`** is the content-level fallback for misnamed files. On Read it scans the first 64 KiB of the on-disk file. On Write, Edit, and MultiEdit it scans the inline `content` / `new_string` / `edits[].new_string` payload being written, because nothing is on disk yet for those tools. It looks for emails, UK postcodes, UK phone numbers, UK National Insurance numbers, IBANs, dates of birth, and grouped 16-digit card-shaped sequences, and denies the operation when at least 3 distinct categories appear or any single high-confidence pattern hits 10 or more times. On Read, known binary extensions (xlsx, sqlite, png, and so on) carrying a NUL byte in the first KiB are skipped, because the path-policy hook owns those by name. A NUL byte on its own, with no binary extension, does not trigger the skip, so a text file cannot dodge scanning by starting with one. Patterns, thresholds, and the counting logic are shared with `pii-staged-scan.sh` via `pii-patterns.sh`.
-- **`output-redact.sh`** scans tool output for secrets, including everything an MCP tool returns. On match, the hook returns the output with each match replaced by `[REDACTED]`, and Claude receives that in place of the original. The UI transcript may still show the raw output. Patterns (defined in `lib/redact.sh`): PEM blocks, AWS keys, GitHub PATs (classic and fine-grained), `sk-` keys, Slack tokens, JWTs, Bearer headers, generic `key=value` / `password=value` assignments, connection strings, and Stripe/Twilio/SendGrid keys.
+- **`output-redact.sh`** replaces secrets in tool output before the output reaches Claude. It scans the strings that hold a response's text: `stdout` and `stderr` for Bash, the content of a text file for Read, the result for WebFetch, the error text of a failed call, and for an MCP tool every string except one held directly under a key named `data` or `blob`, where the MCP schema keeps base64. On a match the hook returns the response as `updatedToolOutput`, with each match replaced by `[REDACTED]` and every other field as it arrived. When it cannot redact, it returns a notice in place of the scanned text and logs `withheld`. The UI transcript may still show the raw output. Patterns (defined in `lib/redact.sh`): PEM blocks, AWS keys, GitHub PATs (classic and fine-grained), `sk-` keys, Slack tokens, JWTs, Bearer headers, generic `key=value` / `password=value` assignments, connection strings, and Stripe/Twilio/SendGrid keys.
+
+  What a hook that runs after the call can do, from the [hooks reference](https://code.claude.com/docs/en/hooks.md):
+  - `decision: "block"` adds the `reason` beside the tool result, and Claude still receives the original output. Only `updatedToolOutput` replaces the output, and the replacement must keep the tool's output shape. The `reason` therefore carries no output.
+  - A hook that crashes or times out cannot withhold output, because Claude Code carries on with the original.
+  - One hook replaces a tool's output. Matching hooks run in parallel, and the reference does not say how two replacements combine. A further check on a tool's output therefore belongs inside `output-redact.sh`, ahead of the redaction, and not in a second registered hook.
+
+  What the hook does not cover:
+  - A Read result that is not text, such as an image, a PDF or a notebook, is not scanned. Neither is a string held directly under `data` or `blob` in an MCP response.
+  - Base64 that an MCP tool returns under another key is scanned, and a pattern that matches inside it changes it.
+  - Bash `stdout` is scanned whatever `isImage` says.
+  - A large Bash output is reported to reach a hook as its first 30,000 characters ([anthropics/claude-code#112065](https://github.com/anthropics/claude-code/issues/112065)).
+  - Where jq cannot read the payload, the hook replies with the notice as a string. The hooks reference says a replacement that is not in a built-in tool's output shape can be dropped in favour of the original.
 - **`tool-audit.sh`** is a pure observer. It logs file paths and sizes for Edit/Write, subagent type and prompt length for Task, the command string for SlashCommand, and file path / offset / limit for Read. Never blocks.
 - **`prompt-submit.sh`** captures every prompt the user submits. The prompt text is passed through the same redaction patterns as tool output, so credentials pasted into prompts are stripped before they reach the audit log. The list of patterns that fired is recorded so an analyst can see *that* a secret was present without storing it.
 - **`session-audit.sh`** records session start (with source: `startup` / `resume` / `clear` / `compact`), `Stop` events, and `SessionEnd` reasons. Lets you reconstruct a per-session timeline by filtering the JSONL trail on `session_id`.
@@ -220,7 +233,7 @@ Every record carries a common envelope:
 | `session_id` | Claude Code session UUID |
 | `transcript` | Path to the Claude Code transcript file on disk |
 | `tool_name` | Tool the hook fired for (empty for session events) |
-| `decision` | `allow`, `deny`, `redact`, `observe`, `submit`, `session_start`, `stop`, `session_end` |
+| `decision` | `allow`, `deny`, `redact`, `withheld`, `observe`, `submit`, `session_start`, `stop`, `session_end` |
 
 Plus hook-specific fields. Examples:
 
@@ -440,6 +453,7 @@ Engineers may improve convenience inside the rails. They do not control the rail
 | Restrict a WebFetch domain to a path prefix | `managed-settings.json` (`network._webfetchPathScopes`, which is WebFetch-only, because the OS sandbox and Bash egress still reach any path on the host) |
 | Allow a currently-blocked Bash command | `bash-policy-check.sh` |
 | New/updated secret-detection pattern | `opt/claude/hooks/lib/redact.sh` |
+| A check on a tool's output after the call | `output-redact.sh`, which is the one hook that replaces a tool's output (see its entry under [Hooks](#hooks)) |
 | New/updated PII path or directory pattern | `pii-path-policy-check.sh` |
 | New/updated PII content detector or threshold tweak | `pii-patterns.sh` (shared by sniffer and pre-commit scanner) |
 | Pre-commit/CI scanner change (exclude prefixes, thresholds) | `pii-staged-scan.sh` |

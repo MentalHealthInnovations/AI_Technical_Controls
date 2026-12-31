@@ -5,7 +5,7 @@
 # Usage:
 #   source "$(dirname "$0")/lib/audit-log.sh"
 #   audit_init "bash-policy"               # sets AUDIT_HOOK + AUDIT_LOG path
-#   audit_emit "$payload" allow \           # decision: allow|deny|redact|observe
+#   audit_emit "$payload" allow \           # decision: allow|deny|redact|withheld|observe
 #     --arg cmd "$cmd"                      # extra jq --arg pairs
 #
 # The record carries a stable common envelope (ts, hook, user, cwd, decision,

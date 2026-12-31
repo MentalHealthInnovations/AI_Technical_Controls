@@ -1,21 +1,18 @@
 #!/usr/bin/env bash
 # PostToolUse hook that replaces secrets in tool output before the output reaches Claude.
 #
-# Registered for Bash, Read, WebFetch and every MCP tool (matcher mcp__.*). Every string
-# under tool_response is scanned for the patterns in lib/redact.sh. On a match the hook
-# returns the same response with each match replaced by [REDACTED], as updatedToolOutput.
-#
-# The Claude Code hooks reference (https://code.claude.com/docs/en/hooks.md, PostToolUse
-# decision control) says updatedToolOutput "Replaces the tool's output with the provided
-# value before it is sent to Claude. The value must match the tool's output shape." It
-# says of decision "block" that it "adds the `reason` next to the tool result. Claude
-# still sees the original output". So the reason names the patterns and carries no tool
-# output.
+# Registered for Bash, Read, WebFetch and every MCP tool (matcher mcp__.*). The hook scans
+# the strings that hold a response's text for the patterns in lib/redact.sh. On a match it
+# returns the response with each match replaced by [REDACTED], as updatedToolOutput, and
+# every other field as it arrived. When it cannot redact, it returns a notice in place of
+# the text. lib/output-redact.jq says which strings are scanned, and the README's entry for
+# this hook gives the limits.
 #
 # Patterns are shared with prompt-submit.sh. To add one, edit lib/redact.sh.
 #
 # Audit: one JSON Lines record per call in ~/.claude/debug/output-redact.jsonl, holding
-# the names of the patterns matched and the output's byte length, and no output.
+# the decision (observe, redact or withheld), the names of the patterns matched and the
+# length of the text scanned, and no output.
 
 set -u
 
@@ -26,74 +23,67 @@ source "$HOOK_DIR/lib/audit-log.sh"
 source "$HOOK_DIR/lib/redact.sh"
 audit_init "output-redact"
 
+NOTICE="[output withheld by output-redact.sh]"
+WITHHELD_REASON="output-redact.sh could not redact this tool output, so its text is withheld."
+# The reply for a payload that jq cannot read. It names no tool, so the notice is a string.
+FIXED_REPLY="{\"decision\":\"block\",\"reason\":\"$WITHHELD_REASON\",\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"updatedToolOutput\":\"$NOTICE\"}}"
+
 payload="$(cat)"
+output_len=0
 
-# The strings are joined into one text, so the patterns run once. A line holding only
-# the unit separator character stands between two strings. The patterns match within a
-# line, so no match can cross from one string into the next.
-SEP=$'\x1e'
+# withhold CAUSE replies with the notice in place of the scanned text and ends the hook.
+withhold() {
+  local reply
+  audit_emit "$payload" withheld reason "$1" output_len:json "$output_len"
+  if reply="$(printf '%s' "$payload" | jq -c -L "$HOOK_DIR/lib" \
+    --arg notice "$NOTICE" --arg reason "$WITHHELD_REASON" \
+    'include "output-redact"; reply($reason; withheld($notice))' 2>/dev/null)" \
+    && [[ -n "$reply" ]]; then
+    printf '%s\n' "$reply"
+  else
+    printf '%s\n' "$FIXED_REPLY"
+  fi
+  exit 0
+}
 
-# Line 1 is the byte length of the strings. The rest is the joined text, which ends
-# with "end" so that trailing newlines of the last string survive $(...).
-scan="$(printf '%s' "$payload" | jq -r --arg sep "$SEP" '
-  [.tool_response | .. | strings] as $s
-  | ($s | join("\n") | utf8bytelength) as $len
-  | "\($len)\n" + (if $len == 0 then "" else ($s + ["end"] | join("\n" + $sep + "\n")) end)
-' 2>/dev/null)"
-output_len="${scan%%$'\n'*}"
-joined="${scan#*$'\n'}"
+# The scanned strings are joined with newlines into one text, so the patterns run once.
+# $(...) removes the text's trailing newlines.
+if ! text="$(printf '%s' "$payload" | jq -r -L "$HOOK_DIR/lib" \
+  'include "output-redact";
+   .tool_response as $response | [scanned[] as $path | $response | getpath($path)] | join("\n")' \
+  2>/dev/null)"; then
+  withhold payload_unreadable
+fi
+output_len="${#text}"
 
-if [[ -z "$scan" || "$output_len" == 0 ]]; then
-  audit_emit "$payload" observe matched:json '[]' output_len:json "${output_len:-0}"
+if [[ -z "$text" ]]; then
+  audit_emit "$payload" observe matched:json '[]' output_len:json "$output_len"
   exit 0
 fi
 
 # redact_text prints the matched pattern names on line 1 and the redacted text after it.
-result="$(redact_text "$joined")"
+result="$(redact_text "$text")"
+if [[ "$result" != *$'\n'* ]]; then
+  withhold redaction_returned_no_text
+fi
 matched_names="${result%%$'\n'*}"
 redacted="${result#*$'\n'}"
+
+# A pattern can change the text without its name being reported, so the text decides.
+if [[ "$redacted" == "$text" ]]; then
+  audit_emit "$payload" observe matched:json '[]' output_len:json "$output_len"
+  exit 0
+fi
+
+reason="output-redact.sh replaced secret-shaped values in this tool output with [REDACTED]. Patterns matched: ${matched_names:-not named}. The source is unchanged, so do not write [REDACTED] back to it."
+
+if ! reply="$(printf '%s' "$payload" | jq -c -L "$HOOK_DIR/lib" --arg reason "$reason" \
+  --rawfile redacted <(printf '%s' "$redacted") \
+  'include "output-redact"; reply($reason; rebuilt($redacted))' 2>/dev/null)" \
+  || [[ -z "$reply" ]]; then
+  withhold rebuild_failed
+fi
+
 # shellcheck disable=SC2086  # word-splitting matched_names into separate args is intended
-matched_json="$(redact_matched_json $matched_names)"
-
-if [[ -z "$matched_names" ]]; then
-  audit_emit "$payload" observe matched:json "$matched_json" output_len:json "$output_len"
-  exit 0
-fi
-
-audit_emit "$payload" redact matched:json "$matched_json" output_len:json "$output_len"
-
-reason="output-redact.sh replaced secret-shaped values in this tool output with [REDACTED]. Patterns matched: $matched_names."
-
-# Each redacted string goes back to the path it came from, so the reply has the shape of
-# the original. If the pieces do not line up with the paths, every string of 8 or more
-# characters is replaced instead. Fixed values such as "text" are shorter and keep their
-# value.
-out="$(printf '%s' "$payload" | jq -c --arg sep "$SEP" --arg reason "$reason" \
-  --rawfile red <(printf '%s' "$redacted") '
-  .tool_response as $r
-  | [$r | paths(strings)] as $paths
-  | ($red | split("\n" + $sep + "\n")) as $parts
-  | (if ($parts | length) == ($paths | length) + 1 and $parts[-1] == "end"
-     then reduce range(0; $paths | length) as $i ($r; setpath($paths[$i]; $parts[$i]))
-     else $r | (.. | strings | select(length >= 8)) |= "[REDACTED]"
-     end) as $out
-  | {
-      decision: "block",
-      reason: $reason,
-      hookSpecificOutput: {
-        hookEventName: "PostToolUse",
-        updatedToolOutput: $out
-      }
-    }' 2>/dev/null)"
-
-if [[ -n "$out" ]]; then
-  printf '%s\n' "$out"
-  exit 0
-fi
-
-# jq could not build the reply. The session receives the original output, and the reason
-# says so.
-jq -cn --arg names "$matched_names" '{
-  decision: "block",
-  reason: ("output-redact.sh matched secret patterns in this tool output and could not replace them, so the output above is unredacted. Do not repeat it. Patterns matched: " + $names + ".")
-}'
+audit_emit "$payload" redact matched:json "$(redact_matched_json $matched_names)" output_len:json "$output_len"
+printf '%s\n' "$reply"

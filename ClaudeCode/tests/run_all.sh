@@ -58,4 +58,12 @@ if ! "$here/run_redact_cases.sh"; then
 fi
 echo
 
+# Failure tests for output-redact.sh. They run the hook against a stub library and a
+# stub jq, which a JSONL case cannot set up.
+echo "=== output-redact.sh (failures) ==="
+if ! "$here/run_output_redact_failure.sh"; then
+  overall_fail=1
+fi
+echo
+
 exit "$overall_fail"
