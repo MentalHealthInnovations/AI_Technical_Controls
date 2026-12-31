@@ -1,25 +1,21 @@
 #!/usr/bin/env bash
-# PostToolUse hook — redacts secrets from tool output before they reach Claude.
+# PostToolUse hook that replaces secrets in tool output before the output reaches Claude.
 #
-# Registered for Bash, Read, WebFetch and every MCP tool (matcher mcp__.*). Scans
-# tool_response for secret patterns (defined in lib/redact.sh) and replaces each
-# match with [REDACTED] in-place, then returns the sanitised content via
-# decision:block so Claude never sees the raw value.
+# Registered for Bash, Read, WebFetch and every MCP tool (matcher mcp__.*). Every string
+# under tool_response is scanned for the patterns in lib/redact.sh. On a match the hook
+# returns the same response with each match replaced by [REDACTED], as updatedToolOutput.
 #
-# decision:block is the correct mechanism: it prevents the tool output from
-# entering Claude's context window. The reason field carries the sanitised text
-# that Claude sees instead. suppressOutput additionally hides raw values from
-# the debug log.
+# The Claude Code hooks reference (https://code.claude.com/docs/en/hooks.md, PostToolUse
+# decision control) says updatedToolOutput "Replaces the tool's output with the provided
+# value before it is sent to Claude. The value must match the tool's output shape." It
+# says of decision "block" that it "adds the `reason` next to the tool result. Claude
+# still sees the original output". So the reason names the patterns and carries no tool
+# output.
 #
-# Patterns live in lib/redact.sh and are shared with the prompt-submit hook so
-# secrets pasted into prompts get the same treatment as secrets in tool output.
-# To add a new pattern, edit lib/redact.sh.
+# Patterns are shared with prompt-submit.sh. To add one, edit lib/redact.sh.
 #
-# Audit: every invocation is appended as a single JSON Lines record to
-# ~/.claude/debug/output-redact.jsonl via the shared audit-log helper. The
-# record carries the list of pattern names matched (empty when clean) plus the
-# output byte length, so downstream analysis can spot unusual volume or
-# repeated near-misses without ever storing the raw output.
+# Audit: one JSON Lines record per call in ~/.claude/debug/output-redact.jsonl, holding
+# the names of the patterns matched and the output's byte length, and no output.
 
 set -u
 
@@ -32,43 +28,28 @@ audit_init "output-redact"
 
 payload="$(cat)"
 
-# Pull raw output text. Field names differ by tool:
-#   Bash:     .tool_response.stdout (primary output)
-#   Read:     .tool_response.content (string or [{type,text}] array)
-#   WebFetch: .tool_response.content (string)
-#   MCP:      shape varies by server, so every string anywhere under tool_response is
-#             taken. Field names such as "text" come along, which is harmless.
-raw_output="$(printf '%s' "$payload" | jq -r '
-  if ((.tool_name // "") | startswith("mcp__")) then
-    [.tool_response | .. | strings] | join("\n")
-  elif .tool_response.stdout? and (.tool_response.stdout | type) == "string" then
-    .tool_response.stdout
-  elif .tool_response.content? and (.tool_response.content | type) == "array" then
-    [.tool_response.content[] | select(.type == "text") | .text] | join("\n")
-  elif .tool_response.content? and (.tool_response.content | type) == "string" then
-    .tool_response.content
-  else
-    ""
-  end
-')"
+# The strings are joined into one text, so the patterns run once. A line holding only
+# the unit separator character stands between two strings. The patterns match within a
+# line, so no match can cross from one string into the next.
+SEP=$'\x1e'
 
-# Capture output length up front for the audit record. We measure bytes, not
-# characters, since the goal is volume tracking. Length 0 means the response
-# carried no scannable text (e.g. tool error, binary read) and we'll still
-# emit an observe record so the call appears in the audit trail.
-output_len="${#raw_output}"
+# Line 1 is the byte length of the strings. The rest is the joined text, which ends
+# with "end" so that trailing newlines of the last string survive $(...).
+scan="$(printf '%s' "$payload" | jq -r --arg sep "$SEP" '
+  [.tool_response | .. | strings] as $s
+  | ($s | join("\n") | utf8bytelength) as $len
+  | "\($len)\n" + (if $len == 0 then "" else ($s + ["end"] | join("\n" + $sep + "\n")) end)
+' 2>/dev/null)"
+output_len="${scan%%$'\n'*}"
+joined="${scan#*$'\n'}"
 
-if [[ -z "$raw_output" ]]; then
-  audit_emit "$payload" observe matched:json '[]' output_len:json "$output_len"
+if [[ -z "$scan" || "$output_len" == 0 ]]; then
+  audit_emit "$payload" observe matched:json '[]' output_len:json "${output_len:-0}"
   exit 0
 fi
 
-# redact_text returns the matched-pattern names on stdout line 1 (authoritative;
-# survives this command substitution) and the redacted body on the rest. We split
-# on the first newline: everything before it is the sentinel, everything after is
-# the body. The sentinel — not a now-empty REDACT_MATCHED global — drives the
-# block decision, so a secret cannot slip through on a lost side-channel.
-result="$(redact_text "$raw_output")"
+# redact_text prints the matched pattern names on line 1 and the redacted text after it.
+result="$(redact_text "$joined")"
 matched_names="${result%%$'\n'*}"
 redacted="${result#*$'\n'}"
 # shellcheck disable=SC2086  # word-splitting matched_names into separate args is intended
@@ -81,12 +62,36 @@ fi
 
 audit_emit "$payload" redact matched:json "$matched_json" output_len:json "$output_len"
 
-# Block the tool output from entering Claude's context.
-# decision:block prevents Claude from seeing the raw output; reason tells Claude
-# what happened. suppressOutput additionally hides the raw value from debug logs.
-printf '%s' "$redacted" | jq -Rs \
-  '{
-    decision: "block",
-    reason: ("Tool output contained one or more secret patterns and was redacted by output-redact.sh. Sanitised output:\n\n" + .),
-    suppressOutput: true
-  }'
+reason="output-redact.sh replaced secret-shaped values in this tool output with [REDACTED]. Patterns matched: $matched_names."
+
+# Each redacted string goes back to the path it came from, so the reply has the shape of
+# the original. If the pieces do not line up with the paths, every string of 8 or more
+# characters is replaced instead, which leaves short fixed values such as "text" alone.
+out="$(printf '%s' "$payload" | jq -c --arg sep "$SEP" --arg reason "$reason" \
+  --rawfile red <(printf '%s' "$redacted") '
+  .tool_response as $r
+  | [$r | paths(strings)] as $paths
+  | ($red | split("\n" + $sep + "\n")) as $parts
+  | (if ($parts | length) == ($paths | length) + 1 and $parts[-1] == "end"
+     then reduce range(0; $paths | length) as $i ($r; setpath($paths[$i]; $parts[$i]))
+     else $r | (.. | strings | select(length >= 8)) |= "[REDACTED]"
+     end) as $out
+  | {
+      decision: "block",
+      reason: $reason,
+      hookSpecificOutput: {
+        hookEventName: "PostToolUse",
+        updatedToolOutput: $out
+      }
+    }' 2>/dev/null)"
+
+if [[ -n "$out" ]]; then
+  printf '%s\n' "$out"
+  exit 0
+fi
+
+# jq could not build the reply. The output stands, and the session is told that it does.
+jq -cn --arg names "$matched_names" '{
+  decision: "block",
+  reason: ("output-redact.sh matched secret patterns in this tool output and could not replace them, so the output above is unredacted. Do not repeat it. Patterns matched: " + $names + ".")
+}'

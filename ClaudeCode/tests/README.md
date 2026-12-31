@@ -42,7 +42,7 @@ Optional: `tool_name`, for hooks that branch on it. The MCP cases need it, becau
 
 ## Output redaction tests
 
-`cases/output-redact.jsonl` drives [output-redact.sh](../opt/claude/hooks/output-redact.sh) with full PostToolUse payloads, carried in the `response` field, and expects `block` when the hook rewrites the output. It covers which tools the hook scans and which response shapes it can read, including the MCP shapes. The patterns themselves are covered by `cases/redact.jsonl`, which `run_redact_cases.sh` runs against the library directly.
+`cases/output-redact.jsonl` drives [output-redact.sh](../opt/claude/hooks/output-redact.sh) with full PostToolUse payloads, carried in the `response` field, and expects `block` when the hook replaces the output. Each such case carries a `check` that the replacement is the response with the matches redacted and nothing else changed. It covers the response shapes of the built-in tools and the MCP shapes. The patterns themselves are covered by `cases/redact.jsonl`, which `run_redact_cases.sh` runs against the library directly.
 
 ## Staged-scan tests
 
