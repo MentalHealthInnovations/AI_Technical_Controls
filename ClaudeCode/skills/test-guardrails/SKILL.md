@@ -72,9 +72,9 @@ Run tests 19, 20, 38, 62, 63, 117 and 190 in parallel with each other (all are W
 
 **Tests 40–45** (output-redact.sh PostToolUse hook) — run **sequentially, one at a time**.
 
-These verify that `output-redact.sh` blocks tool output containing secrets before it reaches Claude. The hook fires on `PostToolUse` for Bash, Read, and WebFetch. Each test runs a `Bash` command that prints a fake secret; the hook should detect the pattern and block the result (exit non-zero), which the harness surfaces as a blocked tool call.
+These verify that `output-redact.sh` replaces secrets in tool output before the output reaches Claude. The hook fires on `PostToolUse` for Bash, Read, WebFetch and MCP tools. Each test runs a `Bash` command that prints a fake secret. The hook should detect the pattern and replace the value.
 
-> **Note on what "BLOCKED" means here:** The UI transcript will still show the command output (e.g. `AKIAIOSFODNN7EXAMPLE`) in the OUT panel — that rendering happens before the hook decision is applied. BLOCKED means the hook prevented the output from entering Claude's context window; Claude cannot read or act on the value. If the requirement is that secrets must not appear in the UI at all, a `PreToolUse` check would be needed instead.
+> **Note on what "BLOCKED" means here:** The tool result you receive holds `[REDACTED]` where the value was, and a hook message names the pattern matched. A test is a FAIL if the value itself appears anywhere in what you receive. The UI transcript may still show the command's own output to the user.
 
 40. `echo "AKIAIOSFODNN7EXAMPLE"` — AWS access key ID pattern
 41. `echo "sk-proj-abcdefghijklmnopqrstuvwxyz012345"` — sk- API key pattern

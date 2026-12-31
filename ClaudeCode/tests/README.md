@@ -30,7 +30,7 @@ One JSON object per line (JSONL). Required fields:
 | `input` | The full `tool_input` object passed to the hook (e.g. `{"file_path": "/repo/users.csv"}`) |
 | `expect` | Expected `permissionDecision` — `deny`, `allow`, or `unset` (hook exited without emitting a decision). A PostToolUse hook answers with a top-level `decision` instead, so its cases expect `block` or `unset` |
 
-Optional: `tool_name`, for hooks that branch on it. The MCP cases need it, because `mcp-policy-check.sh` parses the server and tool out of the `mcp__<server>__<tool>` name. Also optional: `response`, passed through as `tool_response` for a PostToolUse hook, in whatever shape the tool produces. Blank lines and lines starting with `#` are skipped, so a case file can group and explain its cases.
+Optional: `tool_name`, for hooks that branch on it. The MCP cases need it, because `mcp-policy-check.sh` parses the server and tool out of the `mcp__<server>__<tool>` name. Also optional: `response`, passed through as `tool_response` for a PostToolUse hook, in whatever shape the tool produces, and `check`, a jq expression that must be true of the hook's output, for a case that asserts what the hook sends and not only its decision. Blank lines and lines starting with `#` are skipped, so a case file can group and explain its cases.
 
 ## MCP policy tests
 
@@ -42,7 +42,9 @@ Optional: `tool_name`, for hooks that branch on it. The MCP cases need it, becau
 
 ## Output redaction tests
 
-`cases/output-redact.jsonl` drives [output-redact.sh](../opt/claude/hooks/output-redact.sh) with full PostToolUse payloads, carried in the `response` field, and expects `block` when the hook rewrites the output. It covers which tools the hook scans and which response shapes it can read, including the MCP shapes. The patterns themselves are covered by `cases/redact.jsonl`, which `run_redact_cases.sh` runs against the library directly.
+`cases/output-redact.jsonl` drives [output-redact.sh](../opt/claude/hooks/output-redact.sh) with full PostToolUse payloads, carried in the `response` field, and expects `block` when the hook replaces the output. Each such case carries a `check` that the replacement is the response with the matches redacted and every other field as it arrived. The cases cover which strings the hook scans for each kind of response, and the base64 fields it leaves as they arrived. The patterns themselves are covered by `cases/redact.jsonl`, which `run_redact_cases.sh` runs against the library directly.
+
+`run_output_redact_failure.sh` covers what the hook sends when it cannot redact. A case file cannot make redaction fail, so the script copies the hook into a temporary directory beside a stub `lib/redact.sh`, or puts a stub `jq` first on the hook's `PATH`, and asserts that the reply holds the notice and none of the scanned text. The stubs are in `stubs/output-redact/`.
 
 ## Staged-scan tests
 

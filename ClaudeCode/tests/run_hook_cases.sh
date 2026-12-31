@@ -12,6 +12,8 @@
 #               decision field
 #   response  — optional; passed as tool_response in whatever shape the tool
 #               produces (object, array or string), for PostToolUse hooks
+#   check     — optional; a jq expression that must be true of the hook's output,
+#               for a case that asserts more than the decision
 #   tool_name — optional; the hook's tool_name field (e.g. "Write", "Edit",
 #               "MultiEdit"). Omit for Read-shaped cases that only carry a
 #               file_path — that's how the payload has always been built, and
@@ -68,6 +70,12 @@ while IFS= read -r line; do
     actual="unset"
   else
     actual=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // .decision // "unset"' 2>/dev/null || echo "error")
+  fi
+
+  # A failed check is added to the result, so the case fails.
+  check=$(printf '%s' "$line" | jq -r '.check // empty')
+  if [[ -n "$check" ]] && ! printf '%s' "$out" | jq -e "$check" >/dev/null 2>&1; then
+    actual="$actual, check failed"
   fi
 
   total=$((total+1))
