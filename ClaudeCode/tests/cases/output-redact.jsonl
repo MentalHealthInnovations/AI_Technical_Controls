@@ -1,5 +1,5 @@
 # Cases for output-redact.sh, a PostToolUse hook. Fields: name, expect ("block" when the
-# hook replaces the output, "unset" when it lets it through), tool_name, input (the
+# hook replaces the output, "unset" when it returns nothing), tool_name, input (the
 # tool_input object), response (the tool_response, in the shape the tool produces), and
 # check (a jq expression that must be true of the hook's output).
 #
@@ -7,7 +7,8 @@
 # cases cover the hook's plumbing: that it scans every string in a response, and that
 # updatedToolOutput is the response with the matches replaced and nothing else changed.
 #
-# --- built-in tools, in the shapes a session's transcript records ------------
+# --- built-in tools. The Bash and Read shapes are the ones a session's transcript
+# records. The WebFetch shape has not been checked against a real response. ---
 {"name":"bash stdout PAT is replaced in place","expect":"block","tool_name":"Bash","input":{"command":"echo x"},"response":{"stdout":"token ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789\nnext line","stderr":"","interrupted":false,"isImage":false},"check":".hookSpecificOutput.updatedToolOutput == {\"stdout\":\"token [REDACTED]\\nnext line\",\"stderr\":\"\",\"interrupted\":false,\"isImage\":false}"}
 {"name":"bash stderr PAT is replaced","expect":"block","tool_name":"Bash","input":{"command":"echo x"},"response":{"stdout":"ok","stderr":"ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789","interrupted":false,"isImage":false},"check":".hookSpecificOutput.updatedToolOutput | .stdout == \"ok\" and .stderr == \"[REDACTED]\""}
 {"name":"reply carries no tool output outside the replacement","expect":"block","tool_name":"Bash","input":{"command":"echo x"},"response":{"stdout":"marker-text ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789","stderr":""},"check":"(.reason | contains(\"GITHUB_PAT\")) and (.reason | contains(\"marker-text\") | not) and (tostring | contains(\"ghp_\") | not)"}

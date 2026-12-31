@@ -72,7 +72,7 @@ while IFS= read -r line; do
     actual=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // .decision // "unset"' 2>/dev/null || echo "error")
   fi
 
-  # A failed check folds into the one result, so it fails the case.
+  # A failed check is added to the result, so the case fails.
   check=$(printf '%s' "$line" | jq -r '.check // empty')
   if [[ -n "$check" ]] && ! printf '%s' "$out" | jq -e "$check" >/dev/null 2>&1; then
     actual="$actual, check failed"

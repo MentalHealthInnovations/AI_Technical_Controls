@@ -66,7 +66,8 @@ reason="output-redact.sh replaced secret-shaped values in this tool output with 
 
 # Each redacted string goes back to the path it came from, so the reply has the shape of
 # the original. If the pieces do not line up with the paths, every string of 8 or more
-# characters is replaced instead, which leaves short fixed values such as "text" alone.
+# characters is replaced instead. Fixed values such as "text" are shorter and keep their
+# value.
 out="$(printf '%s' "$payload" | jq -c --arg sep "$SEP" --arg reason "$reason" \
   --rawfile red <(printf '%s' "$redacted") '
   .tool_response as $r
@@ -90,7 +91,8 @@ if [[ -n "$out" ]]; then
   exit 0
 fi
 
-# jq could not build the reply. The output stands, and the session is told that it does.
+# jq could not build the reply. The session receives the original output, and the reason
+# says so.
 jq -cn --arg names "$matched_names" '{
   decision: "block",
   reason: ("output-redact.sh matched secret patterns in this tool output and could not replace them, so the output above is unredacted. Do not repeat it. Patterns matched: " + $names + ".")
